@@ -99,6 +99,13 @@ QJsonObject serializeNode(QWidget *w) {
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle(QStringLiteral("Terminal"));
     resize(1000, 650);
+#ifdef Q_OS_MACOS
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    setWindowFlag(Qt::ExpandedClientAreaHint, true);
+    setWindowFlag(Qt::NoTitleBarBackgroundHint, true);
+    setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+#endif
+#endif
 
     // Dark window styling
     setStyleSheet(QStringLiteral(
@@ -113,6 +120,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     auto *central = new QWidget(this);
     central->setObjectName(QStringLiteral("tpCentral"));
+#ifdef Q_OS_MACOS
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    central->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+#endif
+#endif
     auto *rootLayout = new QVBoxLayout(central);
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
@@ -847,7 +859,7 @@ void MainWindow::changeEvent(QEvent *e) {
     if (e->type() == QEvent::WindowStateChange && m_tabBar) {
         m_tabBar->setMaximizedState(isMaximized());
 #ifdef Q_OS_MACOS
-        m_tabBar->setTitleBarInset(isFullScreen() ? 0 : 78);
+        m_tabBar->setTitleBarInset(isFullScreen() ? 0 : 110);
 #endif
         applyTheme(m_dark);
     }
@@ -859,7 +871,7 @@ void MainWindow::showEvent(QShowEvent *e) {
     QMainWindow::showEvent(e);
     applyMacTitleBar(this, m_dark);
     if (m_tabBar) {
-        m_tabBar->setTitleBarInset(isFullScreen() ? 0 : 78);
+        m_tabBar->setTitleBarInset(isFullScreen() ? 0 : 110);
     }
 }
 #endif

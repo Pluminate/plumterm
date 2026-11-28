@@ -15,7 +15,9 @@ void applyMacTitleBar(QWidget *window, bool dark) {
     NSWindow *nsWin = [view window];
     if (!nsWin) return;
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
     nsWin.styleMask |= NSWindowStyleMaskFullSizeContentView;
+#endif
     nsWin.titlebarAppearsTransparent = YES;
     nsWin.titleVisibility = NSWindowTitleHidden;
     nsWin.movableByWindowBackground = NO;

@@ -480,4 +480,6 @@ const char *kAdd = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' 
 
 const char *kRename = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'><path d='M11 2L14 5L5 14H2V11L11 2Z' stroke='@COLOR@' stroke-width='1.2' stroke-linejoin='round'/><path d='M9.5 3.5L12.5 6.5' stroke='@COLOR@' stroke-width='1.2'/></svg>";
 
+const char *kChevronDown = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'><path d='M3.5 5.75L8 10.25L12.5 5.75' stroke='@COLOR@' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>";
+
 }  // namespace MenuIcons

@@ -59,4 +59,5 @@ extern const char *kCode;
 extern const char *kWindow;
 extern const char *kAdd;
 extern const char *kRename;
+extern const char *kChevronDown;
 }  // namespace MenuIcons

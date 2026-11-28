@@ -2,7 +2,6 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QLineEdit>
-#include <QSpinBox>
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -19,6 +18,6 @@ private:
     QCheckBox *m_confirmQuitCheck = nullptr;
     QCheckBox *m_excludeDangerousCheck = nullptr;
     QCheckBox *m_notifyEndCheck = nullptr;
-    QSpinBox *m_notifyThresholdSpin = nullptr;
+    QLineEdit *m_notifyThresholdEdit = nullptr;
     QCheckBox *m_restoreSessionCheck = nullptr;
 };

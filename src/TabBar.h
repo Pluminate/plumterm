@@ -21,6 +21,7 @@ public:
     void setDark(bool dark);
     void setCloseable(bool closeable);
     void startRename();
+    void cancelDrag();
 
 signals:
     void selected(int id);
@@ -35,9 +36,11 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void contextMenuEvent(QContextMenuEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
 
 private:
     void finishRename();
+    void updateElidedTitle();
 
     int m_id = 0;
     QString m_title;
