@@ -80,10 +80,10 @@ public:
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override {
-        if (e->type() == QEvent::Show) {
+        if (e->type() == QEvent::Polish || e->type() == QEvent::Show) {
             if (auto *m = qobject_cast<QMenu *>(o)) {
                 MenuStyle::apply(m);
-            } else if (qobject_cast<QMessageBox *>(o) || qobject_cast<QInputDialog *>(o)) {
+            } else if (e->type() == QEvent::Show && (qobject_cast<QMessageBox *>(o) || qobject_cast<QInputDialog *>(o))) {
                 styleDialog(static_cast<QDialog *>(o));
             }
         } else if (e->type() == QEvent::ChildAdded) {
@@ -191,6 +191,19 @@ bool MenuStyle::menuHasIcons(const QMenu *menu) {
 void MenuStyle::apply(QMenu *menu, std::optional<bool> dark) {
     if (!menu) return;
     menu->setStyle(instance());
+#ifdef Q_OS_WIN
+    // On Windows, WA_TranslucentBackground on a QMenu requires FramelessWindowHint
+    // and NoDropShadowWindowHint; otherwise CS_DROPSHADOW / DWM leaves opaque black
+    // corner artifacts outside the rounded panel.
+    const Qt::WindowFlags wantedFlags = Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint;
+    if ((menu->windowFlags() & wantedFlags) != wantedFlags) {
+        const bool wasVisible = menu->isVisible();
+        menu->setWindowFlags(menu->windowFlags() | wantedFlags);
+        if (wasVisible) {
+            menu->show();
+        }
+    }
+#endif
     menu->setAttribute(Qt::WA_TranslucentBackground, true);
     if (dark.has_value()) {
         menu->setProperty("dark", dark.value());

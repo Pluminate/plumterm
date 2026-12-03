@@ -97,7 +97,9 @@ pub fn spawn(cwd: &str, cols: u16, rows: u16, on_data: DataCb, on_exit: ExitCb, 
         // Avoid `-l` on Windows (MSYS2 /etc/profile adds ~2s of fork overhead on every new tab).
         // Instead, preserve the inherited Windows PATH and ensure the shell's bin dir is included.
         if let Some(bin_dir) = std::path::Path::new(&shell).parent().and_then(|p| p.to_str()) {
-            let cur_path = std::env::var("PATH").unwrap_or_default();
+            let (path_key, cur_path) = std::env::vars()
+                .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+                .unwrap_or_else(|| ("PATH".into(), String::new()));
             let has_bin = cur_path.split(';').any(|p| p.eq_ignore_ascii_case(bin_dir));
             if !has_bin {
                 let new_path = if cur_path.is_empty() {
@@ -105,7 +107,7 @@ pub fn spawn(cwd: &str, cols: u16, rows: u16, on_data: DataCb, on_exit: ExitCb, 
                 } else {
                     format!("{bin_dir};{cur_path}")
                 };
-                cmd.env("PATH", new_path);
+                cmd.env(path_key, new_path);
             }
         }
         if std::env::var_os("MSYSTEM").is_none() {
