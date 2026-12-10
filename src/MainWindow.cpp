@@ -638,8 +638,29 @@ void MainWindow::closeEvent(QCloseEvent *e) {
             return;
         }
     }
+    saveWindowGeometry();
     saveSession();
     QMainWindow::closeEvent(e);
+}
+
+void MainWindow::saveWindowGeometry() const {
+    if (!qEnvironmentVariableIsEmpty("TP_SHOT") || !qEnvironmentVariableIsEmpty("TP_HEADLESS_EXIT")) {
+        return;
+    }
+    QJsonObject patch;
+    patch[QStringLiteral("windowGeometry")] = QString::fromLatin1(saveGeometry().toBase64());
+    CoreBridge::setSettings(QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact)));
+}
+
+bool MainWindow::restoreWindowGeometry() {
+    if (!qEnvironmentVariableIsEmpty("TP_SHOT") || !qEnvironmentVariableIsEmpty("TP_HEADLESS_EXIT")) {
+        return false;
+    }
+    const QString encoded = CoreBridge::settings().toObject().value(QStringLiteral("windowGeometry")).toString();
+    if (encoded.isEmpty()) return false;
+    const QByteArray bytes = QByteArray::fromBase64(encoded.toLatin1());
+    if (bytes.isEmpty()) return false;
+    return restoreGeometry(bytes);
 }
 
 void MainWindow::saveSession() {

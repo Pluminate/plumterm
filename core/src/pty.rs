@@ -161,6 +161,15 @@ pub fn cwd(id: u64) -> Option<String> {
     process_cwd(pid)
 }
 
+/// True if a foreground child process is running in the PTY (shell is not the foreground process group).
+pub fn has_foreground_process(id: u64) -> bool {
+    let sessions = sessions().lock().unwrap();
+    let Some(s) = sessions.get(&id) else { return false; };
+    let Some(shell_pid) = s.child.process_id() else { return false; };
+    let Some(fg_pgid) = s.master.process_group_leader() else { return false; };
+    fg_pgid > 0 && fg_pgid as u32 != shell_pid
+}
+
 #[cfg(target_os = "macos")]
 fn process_cwd(pid: u32) -> Option<String> {
     let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
@@ -294,6 +303,11 @@ pub extern "C" fn tp_pty_cwd(id: u64) -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn tp_pty_kill(id: u64) { kill(id) }
 
+#[no_mangle]
+pub extern "C" fn tp_pty_has_foreground_process(id: u64) -> i32 {
+    if has_foreground_process(id) { 1 } else { 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +347,36 @@ mod tests {
         }
         kill(id);
         assert!(got.unwrap().ends_with("/tmp"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detects_and_cancels_foreground_process() {
+        extern "C" fn nop_data(_: *mut c_void, _: u64, _: *const u8, _: usize) {}
+        extern "C" fn nop_exit(_: *mut c_void, _: u64) {}
+        let id = spawn("/tmp", 80, 24, nop_data, nop_exit, std::ptr::null_mut()).expect("spawn");
+        // Wait briefly for the shell to settle at its prompt.
+        for _ in 0..40 {
+            if cwd(id).is_some() && !has_foreground_process(id) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(!has_foreground_process(id), "idle shell should not have a foreground process");
+
+        write(id, b"sleep 30\n");
+        let mut running = false;
+        for _ in 0..80 {
+            if has_foreground_process(id) { running = true; break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(running, "sleep 30 should be detected as a foreground process");
+
+        write(id, b"\x03");
+        let mut stopped = false;
+        for _ in 0..80 {
+            if !has_foreground_process(id) { stopped = true; break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        kill(id);
+        assert!(stopped, "Ctrl+C should cancel the foreground process");
     }
 }

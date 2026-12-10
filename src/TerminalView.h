@@ -18,6 +18,7 @@ public:
     // Spawn the shell in `cwd` (empty = home). The PTY is created as soon as the widget has a usable size.
     void start(const QString &cwd = {});
     bool isRunning() const { return m_pty != 0; }
+    bool hasForegroundProcess() const;
 
     TerminalScreen &screen() { return m_screen; }
     const TerminalScreen &screen() const { return m_screen; }

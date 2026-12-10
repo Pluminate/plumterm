@@ -29,6 +29,8 @@ public:
     void openSettings();
     bool restoreSession();
     void saveSession();
+    bool restoreWindowGeometry();
+    void saveWindowGeometry() const;
 
     TerminalPane *createPane(const QString &cwd, QWidget *parent);
 

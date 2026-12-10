@@ -17,6 +17,7 @@ void tp_pty_write(uint64_t id, const uint8_t *data, size_t len);
 void tp_pty_resize(uint64_t id, uint16_t cols, uint16_t rows);
 void tp_pty_kill(uint64_t id);
 char *tp_pty_cwd(uint64_t id); // shell working directory or NULL; free with tp_string_free
+int tp_pty_has_foreground_process(uint64_t id); // 1 if a foreground child process is running
 
 // ---- Strings returned as `char *` are owned by the caller: free with tp_string_free. ----
 void tp_string_free(char *s);

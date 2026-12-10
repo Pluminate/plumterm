@@ -1,6 +1,7 @@
 #pragma once
 #include <QPointer>
 #include <QProcess>
+#include <QTimer>
 #include <QWidget>
 
 class AskAiBar;
@@ -48,6 +49,8 @@ protected:
     void mousePressEvent(QMouseEvent *e) override;
 
 private:
+    void runCommandInTerminal(const QString &cmd);
+
     PaneHeader *m_header = nullptr;
     SearchBar *m_searchBar = nullptr;
     AskAiBar *m_aiBar = nullptr;
@@ -61,4 +64,5 @@ private:
     int m_bgExitCode = 0;
     bool m_bgRunning = false;
     QPointer<TaskOutputDialog> m_taskDialog;
+    QPointer<QTimer> m_rerunTimer;
 };

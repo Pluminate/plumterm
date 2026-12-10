@@ -33,6 +33,7 @@ int main(int argc, char **argv) {
 
     auto *w = new MainWindow();
     w->setAttribute(Qt::WA_DeleteOnClose);
+    w->restoreWindowGeometry();
     QString initCwd = args.size() > 1 ? args.at(1) : QDir::currentPath();
     if (args.size() <= 1
         && (initCwd == QLatin1String("/")

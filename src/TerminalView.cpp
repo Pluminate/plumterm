@@ -176,6 +176,10 @@ void TerminalView::sendInput(const QByteArray &bytes) {
     if (m_pty && !bytes.isEmpty()) tp_pty_write(m_pty, reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
 }
 
+bool TerminalView::hasForegroundProcess() const {
+    return m_pty && CoreBridge::ptyHasForegroundProcess(m_pty);
+}
+
 QString TerminalView::currentDirectory() const {
     if (!m_oscCwd.isEmpty()) return m_oscCwd;
     if (m_pty) {

@@ -32,6 +32,7 @@ inline QByteArray u8(const QString &s) { return s.toUtf8(); }
 
 // --- pty ---
 inline QString ptyCwd(uint64_t id) { return QString::fromUtf8(detail::take(tp_pty_cwd(id))); }
+inline bool ptyHasForegroundProcess(uint64_t id) { return tp_pty_has_foreground_process(id) == 1; }
 
 // --- settings / session ---
 inline QJsonValue settings() { return detail::takeJson(tp_settings_get_json()); }

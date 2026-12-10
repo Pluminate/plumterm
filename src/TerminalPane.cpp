@@ -183,12 +183,67 @@ void TerminalPane::showRunContextMenu(const QPoint &globalPos) {
     menu.exec(globalPos);
 }
 
-void TerminalPane::runLastCommand() {
-    if (!m_view) return;
+void TerminalPane::runCommandInTerminal(const QString &cmd) {
+    if (!m_view || cmd.isEmpty()) return;
 
     if (!m_view->isRunning()) {
         m_view->start(currentDirectory());
+        m_view->sendInput(cmd.toUtf8() + "\r");
+        return;
     }
+
+    if (m_rerunTimer) {
+        m_rerunTimer->stop();
+        m_rerunTimer->deleteLater();
+        m_rerunTimer = nullptr;
+    }
+
+    if (!m_view->hasForegroundProcess()) {
+        m_view->sendInput(cmd.toUtf8() + "\r");
+        return;
+    }
+
+    // Cancel the running foreground command (Ctrl+C), then wait for the shell to reclaim the PTY.
+    m_view->sendInput(QByteArrayLiteral("\x03"));
+
+    auto *timer = new QTimer(this);
+    m_rerunTimer = timer;
+    timer->setInterval(25);
+    int attempts = 0;
+    connect(timer, &QTimer::timeout, this, [this, timer, cmd, attempts]() mutable {
+        if (m_rerunTimer != timer) {
+            timer->deleteLater();
+            return;
+        }
+        if (!m_view || !m_view->isRunning()) {
+            m_rerunTimer = nullptr;
+            timer->stop();
+            timer->deleteLater();
+            return;
+        }
+        if (!m_view->hasForegroundProcess()) {
+            m_rerunTimer = nullptr;
+            timer->stop();
+            timer->deleteLater();
+            QPointer<TerminalView> view(m_view);
+            QTimer::singleShot(30, this, [view, cmd] {
+                if (view && view->isRunning()) {
+                    view->sendInput(cmd.toUtf8() + "\r");
+                }
+            });
+            return;
+        }
+        if (++attempts >= 80) { // ~2s timeout
+            m_rerunTimer = nullptr;
+            timer->stop();
+            timer->deleteLater();
+        }
+    });
+    timer->start();
+}
+
+void TerminalPane::runLastCommand() {
+    if (!m_view) return;
 
     QString cmd = getProjectRunCommand(currentDirectory()).trimmed();
 
@@ -196,17 +251,14 @@ void TerminalPane::runLastCommand() {
     if (cmd.endsWith(QStringLiteral("&& exit"))) cmd.chop(8);
     cmd = cmd.trimmed();
 
-    if (!cmd.isEmpty()) {
-        m_view->sendInput(cmd.toUtf8() + "\r");
-    }
+    runCommandInTerminal(cmd);
 }
 
 void TerminalPane::rerunLastTypedCommand() {
     if (!m_view) return;
     const QString cmd = m_view->lastTypedCommand().trimmed();
     if (cmd.isEmpty()) { runLastCommand(); return; }
-    if (!m_view->isRunning()) m_view->start(currentDirectory());
-    m_view->sendInput(cmd.toUtf8() + "\r");
+    runCommandInTerminal(cmd);
 }
 
 void TerminalPane::toggleSearch() {
