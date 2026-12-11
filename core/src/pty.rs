@@ -162,12 +162,82 @@ pub fn cwd(id: u64) -> Option<String> {
 }
 
 /// True if a foreground child process is running in the PTY (shell is not the foreground process group).
+#[cfg(unix)]
 pub fn has_foreground_process(id: u64) -> bool {
     let sessions = sessions().lock().unwrap();
     let Some(s) = sessions.get(&id) else { return false; };
     let Some(shell_pid) = s.child.process_id() else { return false; };
     let Some(fg_pgid) = s.master.process_group_leader() else { return false; };
     fg_pgid > 0 && fg_pgid as u32 != shell_pid
+}
+
+#[cfg(windows)]
+pub fn has_foreground_process(id: u64) -> bool {
+    let shell_pid = {
+        let sessions = sessions().lock().unwrap();
+        let Some(s) = sessions.get(&id) else { return false; };
+        let Some(pid) = s.child.process_id() else { return false; };
+        pid
+    };
+    has_child_process(shell_pid)
+}
+
+#[cfg(all(not(unix), not(windows)))]
+pub fn has_foreground_process(_id: u64) -> bool { false }
+
+#[cfg(windows)]
+fn has_child_process(parent_pid: u32) -> bool {
+    use std::ffi::c_void;
+    const TH32CS_SNAPPROCESS: u32 = 0x00000002;
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> *mut c_void;
+        fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(h: *mut c_void) -> i32;
+    }
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        let mut found = false;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                if entry.th32_parent_process_id == parent_pid && entry.th32_process_id != parent_pid {
+                    let end = entry.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(entry.sz_exe_file.len());
+                    let exe = String::from_utf16_lossy(&entry.sz_exe_file[..end]);
+                    if !exe.eq_ignore_ascii_case("conhost.exe") {
+                        found = true;
+                        break;
+                    }
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+        found
+    }
 }
 
 #[cfg(target_os = "macos")]

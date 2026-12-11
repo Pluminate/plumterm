@@ -230,7 +230,8 @@ TabBar::TabBar(QWidget *parent) : QFrame(parent) {
 #ifdef Q_OS_MACOS
     m_mainLayout->setContentsMargins(110, 0, 6, 0);
 #else
-    m_mainLayout->setContentsMargins(32, 0, 0, 0);
+    constexpr int kSideSpacing = 48;
+    m_mainLayout->setContentsMargins(kSideSpacing, 0, 0, 0);
 #endif
     m_mainLayout->setSpacing(0);
 
@@ -270,7 +271,11 @@ TabBar::TabBar(QWidget *parent) : QFrame(parent) {
         }
     });
     m_mainLayout->addWidget(m_menuBtn, 0);
+#ifdef Q_OS_MACOS
     m_mainLayout->addSpacing(48);
+#else
+    m_mainLayout->addSpacing(kSideSpacing);
+#endif
 
 #ifdef Q_OS_WIN
     const QString winBtnStyle = QStringLiteral(
