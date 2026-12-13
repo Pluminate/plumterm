@@ -46,6 +46,7 @@ private:
     void updateResizeCursor();
     void showFolderMenu(const QPoint &globalPos);
     void showBranchMenu(const QPoint &globalPos);
+    void showDiffMenu(const QPoint &globalPos);
 
     // Header-drag resizing: moves the splitter handles adjacent to this pane.
     struct DragHandle { QSplitter *splitter; int index; QList<int> startSizes; };

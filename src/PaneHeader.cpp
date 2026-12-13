@@ -336,34 +336,12 @@ void PaneHeader::mousePressEvent(QMouseEvent *e) {
             return;
         }
         if (m_statsLabel->isVisible() && m_statsLabel->geometry().contains(e->pos())) {
-            QMenu menu(this);
-            MenuStyle::apply(&menu, m_dark);
-
-            auto *commitAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kGit, m_dark), QStringLiteral("Commit Changes…"));
-            connect(commitAct, &QAction::triggered, this, [this] {
-                CommitDialog dlg(m_lastCwd, this);
-                dlg.exec();
-                updateStatus();
-            });
-
-            const auto filesVal = CoreBridge::git::changedFiles(m_lastCwd);
-            if (filesVal.isArray() && !filesVal.toArray().isEmpty()) {
-                menu.addSeparator();
-                for (const auto &item : filesVal.toArray()) {
-                    const auto obj = item.toObject();
-                    const QString st = obj.value(QStringLiteral("status")).toString();
-                    const QString f = obj.value(QStringLiteral("file")).toString();
-
-                    auto *fileAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kDiff, m_dark), QStringLiteral("[%1] %2").arg(st, f));
-                    connect(fileAct, &QAction::triggered, this, [this, f] {
-                        DiffViewerDialog dlg(m_lastCwd, f, this);
-                        dlg.exec();
-                        updateStatus();
-                    });
-                }
+            const auto res = CoreBridge::openIn(QStringLiteral("githubdesktop"), m_lastCwd);
+            if (res.isObject() && res.toObject().value(QStringLiteral("installed")).toBool()) {
+                e->accept();
+                return;
             }
-
-            menu.exec(mapToGlobal(e->pos()));
+            showDiffMenu(mapToGlobal(e->pos()));
             e->accept();
             return;
         }
@@ -448,6 +426,11 @@ void PaneHeader::contextMenuEvent(QContextMenuEvent *e) {
         e->accept();
         return;
     }
+    if (m_statsLabel->isVisible() && m_statsLabel->geometry().contains(e->pos())) {
+        showDiffMenu(e->globalPos());
+        e->accept();
+        return;
+    }
 
     QMenu menu(this);
     MenuStyle::apply(&menu, m_dark);
@@ -464,6 +447,37 @@ void PaneHeader::contextMenuEvent(QContextMenuEvent *e) {
     connect(closeAct, &QAction::triggered, this, &PaneHeader::closeRequested);
 
     menu.exec(e->globalPos());
+}
+
+void PaneHeader::showDiffMenu(const QPoint &globalPos) {
+    QMenu menu(this);
+    MenuStyle::apply(&menu, m_dark);
+
+    auto *commitAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kGit, m_dark), QStringLiteral("Commit Changes…"));
+    connect(commitAct, &QAction::triggered, this, [this] {
+        CommitDialog dlg(m_lastCwd, this);
+        dlg.exec();
+        updateStatus();
+    });
+
+    const auto filesVal = CoreBridge::git::changedFiles(m_lastCwd);
+    if (filesVal.isArray() && !filesVal.toArray().isEmpty()) {
+        menu.addSeparator();
+        for (const auto &item : filesVal.toArray()) {
+            const auto obj = item.toObject();
+            const QString st = obj.value(QStringLiteral("status")).toString();
+            const QString f = obj.value(QStringLiteral("file")).toString();
+
+            auto *fileAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kDiff, m_dark), QStringLiteral("[%1] %2").arg(st, f));
+            connect(fileAct, &QAction::triggered, this, [this, f] {
+                DiffViewerDialog dlg(m_lastCwd, f, this);
+                dlg.exec();
+                updateStatus();
+            });
+        }
+    }
+
+    menu.exec(globalPos);
 }
 
 void PaneHeader::showFolderMenu(const QPoint &globalPos) {

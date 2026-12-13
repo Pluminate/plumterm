@@ -36,8 +36,17 @@ fn intellij(path: &str) -> serde_json::Value {
     }
 }
 
+fn is_github_desktop_installed() -> bool {
+    if Path::new("/Applications/GitHub Desktop.app").exists() {
+        return true;
+    }
+    std::env::var_os("HOME")
+        .map(|h| Path::new(&h).join("Applications/GitHub Desktop.app").exists())
+        .unwrap_or(false)
+}
+
 fn github_desktop(path: &str) -> serde_json::Value {
-    if !Path::new("/Applications/GitHub Desktop.app").exists() { return json!({"installed": false}); }
+    if !is_github_desktop_installed() { return json!({"installed": false}); }
     json!({"installed": true, "opened": open_app("GitHub Desktop", path)})
 }
 
