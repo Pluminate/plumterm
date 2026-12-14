@@ -277,7 +277,7 @@ TabBar::TabBar(QWidget *parent) : QFrame(parent) {
     m_mainLayout->addSpacing(kSideSpacing);
 #endif
 
-#ifdef Q_OS_WIN
+#ifndef Q_OS_MACOS
     const QString winBtnStyle = QStringLiteral(
         "QToolButton { background: transparent; border: none; color: #cccccc; font-size: 12px; }"
         "QToolButton:hover { background: #2a2a2a; color: #ffffff; }"
@@ -406,6 +406,7 @@ bool TabBar::isCaptionArea(const QPoint &globalPos) const {
 
 void TabBar::mousePressEvent(QMouseEvent *e) {
     if (e->button() == Qt::LeftButton && isCaptionArea(e->globalPosition().toPoint())) {
+#ifdef Q_OS_MACOS
         if (QWidget *win = window()) {
             if (QWindow *wh = win->windowHandle()) {
                 if (wh->startSystemMove()) {
@@ -414,12 +415,45 @@ void TabBar::mousePressEvent(QMouseEvent *e) {
                 }
             }
         }
+#else
+        m_captionPressing = true;
+        m_captionPressPos = e->globalPosition().toPoint();
+        e->accept();
+        return;
+#endif
     }
     QFrame::mousePressEvent(e);
 }
 
+void TabBar::mouseMoveEvent(QMouseEvent *e) {
+    if (m_captionPressing && (e->buttons() & Qt::LeftButton)) {
+        const QPoint globalPos = e->globalPosition().toPoint();
+        if ((globalPos - m_captionPressPos).manhattanLength() >= QApplication::startDragDistance()) {
+            m_captionPressing = false;
+            if (QWidget *win = window()) {
+                if (QWindow *wh = win->windowHandle()) {
+                    wh->startSystemMove();
+                }
+            }
+            e->accept();
+            return;
+        }
+    }
+    QFrame::mouseMoveEvent(e);
+}
+
+void TabBar::mouseReleaseEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton && m_captionPressing) {
+        m_captionPressing = false;
+        e->accept();
+        return;
+    }
+    QFrame::mouseReleaseEvent(e);
+}
+
 void TabBar::mouseDoubleClickEvent(QMouseEvent *e) {
     if (e->button() == Qt::LeftButton && isCaptionArea(e->globalPosition().toPoint())) {
+        m_captionPressing = false;
         emit maximizeRestoreRequested();
         e->accept();
         return;

@@ -40,9 +40,11 @@ protected:
     void changeEvent(QEvent *e) override;
 #ifdef Q_OS_MACOS
     void showEvent(QShowEvent *e) override;
-#endif
-#ifdef Q_OS_WIN
+#elif defined(Q_OS_WIN)
     bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
+#else
+    bool event(QEvent *e) override;
+    bool eventFilter(QObject *obj, QEvent *e) override;
 #endif
 
 private:
@@ -61,6 +63,11 @@ private:
     void setupShortcuts();
     void setupMenuBar();
     void applyTheme(bool dark);
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+    Qt::Edges resizeEdgesAt(const QPoint &localPos) const;
+    void updateResizeCursor(Qt::Edges edges);
+    void updateWindowBorder();
+#endif
 
     TabBar *m_tabBar = nullptr;
     QStackedWidget *m_stack = nullptr;
@@ -68,4 +75,8 @@ private:
     QPointer<TerminalPane> m_activePane;
     QPointer<QMenu> m_chevronMenu;
     bool m_dark = true;
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+    Qt::Edges m_resizeEdges;
+    bool m_resizeCursorActive = false;
+#endif
 };

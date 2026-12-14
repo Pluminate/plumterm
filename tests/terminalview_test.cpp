@@ -1,6 +1,11 @@
 #include <QApplication>
+#include <QBuffer>
 #include <QClipboard>
 #include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QMimeData>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QWheelEvent>
@@ -372,6 +377,50 @@ private slots:
         QCOMPARE(v.screen().cursorRow(), 0);
         QCOMPARE(v.lineText(0).trimmed(), QStringLiteral("prompt%"));
         QVERIFY(v.lineText(1).trimmed().isEmpty());
+    }
+
+    void pasteClipboardImageSavesTempPngPath() {
+        QImage src(16, 12, QImage::Format_ARGB32);
+        src.fill(QColor(0x33, 0x66, 0x99));
+        QByteArray pngBytes;
+        {
+            QBuffer buf(&pngBytes);
+            QVERIFY(buf.open(QIODevice::WriteOnly));
+            QVERIFY(src.save(&buf, "PNG"));
+        }
+
+        auto *mime = new QMimeData;
+        mime->setData(QStringLiteral("image/png"), pngBytes);
+        QApplication::clipboard()->setMimeData(mime);
+
+        TerminalView v;
+        sized(v, 640, 320);
+        v.start(QStringLiteral("/tmp"));
+        QVERIFY(v.isRunning());
+        // Wait for shell prompt, then echo whatever pasteClipboard() sends.
+        v.sendInput("printf 'READY\\n'\r");
+        QTRY_VERIFY_WITH_TIMEOUT(screenText(v).contains(QStringLiteral("READY")), 15000);
+        v.sendInput("echo IMG=");
+        v.pasteClipboard();
+        v.sendInput("\r");
+
+        static const QRegularExpression re(QStringLiteral("IMG=(/[^\\s]+plumterm-paste-[^\\s]+\\.png)"));
+        QString pastedPath;
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+            const auto m = re.match(screenText(v));
+            if (m.hasMatch()) {
+                pastedPath = m.captured(1);
+                return true;
+            }
+            return false;
+        }()), 15000);
+
+        QVERIFY2(QFile::exists(pastedPath), qPrintable(pastedPath));
+        QImage loaded(pastedPath);
+        QVERIFY(!loaded.isNull());
+        QCOMPARE(loaded.size(), QSize(16, 12));
+        QCOMPARE(loaded.pixelColor(0, 0), QColor(0x33, 0x66, 0x99));
+        QFile::remove(pastedPath);
     }
 };
 

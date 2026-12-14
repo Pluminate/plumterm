@@ -3,18 +3,22 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDir>
+#include <QFrame>
 #include <QGuiApplication>
+#include <QHoverEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QSettings>
 #include <QShortcut>
 #include <QStyleHints>
 #include <QVBoxLayout>
+#include <QWindow>
 #include "CoreBridge.h"
 #include "GlobalHotkey.h"
 #include "MacWindow.h"
@@ -105,6 +109,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowFlag(Qt::NoTitleBarBackgroundHint, true);
     setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
 #endif
+#elif !defined(Q_OS_WIN)
+    setWindowFlag(Qt::FramelessWindowHint, true);
+    setAttribute(Qt::WA_Hover, true);
+    if (qApp) {
+        qApp->installEventFilter(this);
+    }
 #endif
 
     // Dark window styling
@@ -118,8 +128,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         "QSplitter::handle:hover { background-color: #38bdf8; }"
     ));
 
-    auto *central = new QWidget(this);
+    auto *central = new QFrame(this);
     central->setObjectName(QStringLiteral("tpCentral"));
+    central->setFrameShape(QFrame::NoFrame);
 #ifdef Q_OS_MACOS
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     central->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
@@ -178,10 +189,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     }
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+    updateResizeCursor({});
+#endif
+}
 
 void MainWindow::setupMenuBar() {
-#ifdef Q_OS_WIN
+#ifndef Q_OS_MACOS
     auto *chevronMenu = new QMenu(this);
     auto *bar = chevronMenu;
     menuBar()->hide();
@@ -320,7 +335,7 @@ void MainWindow::setupMenuBar() {
     winMenu->addSeparator();
     winMenu->addAction(tr("Bring All to Front"), this, &QWidget::raise);
 
-#ifdef Q_OS_WIN
+#ifndef Q_OS_MACOS
     addActions(shellMenu->actions());
     addActions(editMenu->actions());
     addActions(viewMenu->actions());
@@ -865,6 +880,8 @@ void MainWindow::applyTheme(bool dark) {
     if (testAttribute(Qt::WA_WState_Created)) {
         applyMacTitleBar(this, dark);
     }
+#else
+    updateWindowBorder();
 #endif
     if (m_tabBar) {
         m_tabBar->setDark(dark);
@@ -881,9 +898,16 @@ void MainWindow::changeEvent(QEvent *e) {
         m_tabBar->setMaximizedState(isMaximized());
 #ifdef Q_OS_MACOS
         m_tabBar->setTitleBarInset(isFullScreen() ? 0 : 110);
+#elif !defined(Q_OS_WIN)
+        updateResizeCursor({});
 #endif
         applyTheme(m_dark);
     }
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+    else if (e->type() == QEvent::ActivationChange) {
+        updateWindowBorder();
+    }
+#endif
     QMainWindow::changeEvent(e);
 }
 
@@ -943,5 +967,130 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
         }
     }
     return QMainWindow::nativeEvent(eventType, message, result);
+}
+#endif
+
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+namespace {
+
+Qt::CursorShape cursorForEdges(Qt::Edges edges) {
+    if (edges == (Qt::TopEdge | Qt::LeftEdge) || edges == (Qt::BottomEdge | Qt::RightEdge)) {
+        return Qt::SizeFDiagCursor;
+    }
+    if (edges == (Qt::TopEdge | Qt::RightEdge) || edges == (Qt::BottomEdge | Qt::LeftEdge)) {
+        return Qt::SizeBDiagCursor;
+    }
+    if (edges & (Qt::LeftEdge | Qt::RightEdge)) {
+        return Qt::SizeHorCursor;
+    }
+    if (edges & (Qt::TopEdge | Qt::BottomEdge)) {
+        return Qt::SizeVerCursor;
+    }
+    return Qt::ArrowCursor;
+}
+
+} // namespace
+
+Qt::Edges MainWindow::resizeEdgesAt(const QPoint &localPos) const {
+    if (isMaximized() || isFullScreen()) return {};
+    constexpr int kMargin = 5;
+    Qt::Edges edges;
+    if (localPos.x() < kMargin) {
+        edges |= Qt::LeftEdge;
+    } else if (localPos.x() >= width() - kMargin) {
+        edges |= Qt::RightEdge;
+    }
+    if (localPos.y() < kMargin) {
+        edges |= Qt::TopEdge;
+    } else if (localPos.y() >= height() - kMargin) {
+        edges |= Qt::BottomEdge;
+    }
+    return edges;
+}
+
+void MainWindow::updateWindowBorder() {
+    QWidget *central = centralWidget();
+    if (!central || !central->layout()) return;
+    const bool bordered = !isMaximized() && !isFullScreen();
+    const int margin = bordered ? 1 : 0;
+    central->layout()->setContentsMargins(margin, margin, margin, margin);
+    if (bordered) {
+        const bool active = isActiveWindow();
+        const char *color = m_dark
+            ? (active ? "#525a6a" : "#383e4a")
+            : (active ? "#94a3b8" : "#cbd5e1");
+        central->setStyleSheet(QStringLiteral("#tpCentral { background-color: %1; }").arg(QLatin1String(color)));
+    } else {
+        central->setStyleSheet(QStringLiteral("#tpCentral { background-color: transparent; }"));
+    }
+}
+
+void MainWindow::updateResizeCursor(Qt::Edges edges) {
+    if (edges == m_resizeEdges) return;
+    m_resizeEdges = edges;
+    if (edges == Qt::Edges{}) {
+        if (m_resizeCursorActive) {
+            QGuiApplication::restoreOverrideCursor();
+            m_resizeCursorActive = false;
+        }
+    } else {
+        const QCursor c(cursorForEdges(edges));
+        if (m_resizeCursorActive) {
+            QGuiApplication::changeOverrideCursor(c);
+        } else {
+            QGuiApplication::setOverrideCursor(c);
+            m_resizeCursorActive = true;
+        }
+    }
+}
+
+bool MainWindow::event(QEvent *e) {
+    switch (e->type()) {
+    case QEvent::HoverMove: {
+        if (QApplication::activePopupWidget() || QApplication::activeModalWidget() ||
+            QApplication::mouseButtons() != Qt::NoButton) {
+            updateResizeCursor({});
+        } else {
+            auto *he = static_cast<QHoverEvent *>(e);
+            updateResizeCursor(resizeEdgesAt(he->position().toPoint()));
+        }
+        break;
+    }
+    case QEvent::HoverLeave:
+    case QEvent::Leave:
+    case QEvent::WindowDeactivate:
+    case QEvent::Hide:
+        updateResizeCursor({});
+        break;
+    default:
+        break;
+    }
+    return QMainWindow::event(e);
+}
+
+bool MainWindow::eventFilter(QObject *obj, QEvent *e) {
+    if (e->type() == QEvent::MouseButtonPress) {
+        if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) {
+            return false;
+        }
+        auto *w = qobject_cast<QWidget *>(obj);
+        if (!w || w->window() != this) {
+            return false;
+        }
+        auto *me = static_cast<QMouseEvent *>(e);
+        if (me->button() == Qt::LeftButton) {
+            const QPoint localPos = mapFromGlobal(me->globalPosition().toPoint());
+            const Qt::Edges edges = resizeEdgesAt(localPos);
+            if (edges != Qt::Edges{}) {
+                updateResizeCursor({});
+                if (QWindow *wh = windowHandle()) {
+                    if (wh->startSystemResize(edges)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return QMainWindow::eventFilter(obj, e);
 }
 #endif

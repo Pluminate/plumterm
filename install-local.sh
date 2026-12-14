@@ -1,11 +1,12 @@
 #!/bin/bash
 # PlumTerm: build a release and install it for the current user (macOS, Linux, Windows).
 #
-#   ./install-local.sh              build and install, then open it
-#   ./install-local.sh --no-open    same, but do not launch it
-#   ./install-local.sh --no-build   re-install the existing build/ without rebuilding
-#   ./install-local.sh --dest DIR   install somewhere else
-#   ./install-local.sh -y, --yes    auto-install missing build requirements without prompting
+#   ./install-local.sh                clean build and install, then open it
+#   ./install-local.sh --incremental  reuse existing build/ for a faster incremental build
+#   ./install-local.sh --no-open      same, but do not launch it
+#   ./install-local.sh --no-build     re-install the existing build/ without rebuilding
+#   ./install-local.sh --dest DIR     install somewhere else
+#   ./install-local.sh -y, --yes      auto-install missing build requirements without prompting
 #
 # macOS:   bundles Qt into /Applications/PlumTerm.app (default; ad-hoc signed, not notarized).
 # Linux:   installs to ~/.local/lib/plumterm with a launcher symlink in ~/.local/bin and a desktop entry
@@ -23,15 +24,17 @@ APP_NAME="PlumTerm.app"
 
 DEST_DIR=""
 BUILD=1
+CLEAN=1
 OPEN=1
 PL_YES="${PL_YES:-0}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --no-build) BUILD=0 ;;
-    --no-open)  OPEN=0 ;;
-    --dest)     DEST_DIR="${2:?--dest needs a folder}"; shift ;;
-    -y|--yes)   PL_YES=1 ;;
+    --no-build)    BUILD=0 ;;
+    --incremental) CLEAN=0 ;;
+    --no-open)     OPEN=0 ;;
+    --dest)        DEST_DIR="${2:?--dest needs a folder}"; shift ;;
+    -y|--yes)      PL_YES=1 ;;
     -h|--help)
       awk 'NR>1 { if (/^#/) { sub(/^# ?/, ""); print } else exit }' "${BASH_SOURCE[0]}"
       exit 0 ;;
@@ -168,6 +171,10 @@ pt_install_linux() {
     if [ -z "$qt" ]; then
       for d in "$HOME"/Qt/6.*/gcc_64 /opt/Qt/6.*/gcc_64; do [ -d "$d" ] && qt="$d"; done
     fi
+    if [ "$CLEAN" = 1 ] && [ -d "$BUILD_DIR" ]; then
+      echo "==> Cleaning previous build"
+      rm -rf "$BUILD_DIR"
+    fi
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
       echo "==> Configuring"
       local hint_pkgs="build-essential pkg-config cmake ninja-build libgl-dev qt6-base-dev qt6-svg-dev libx11-dev"
@@ -242,6 +249,10 @@ pt_install_macos() {
   if [ "$BUILD" = 1 ]; then
     pt_ensure_macos_requirements
     qt_prefix="${QT_PREFIX:-${CMAKE_PREFIX_PATH:-$(brew --prefix qt 2>/dev/null || true)}}"
+    if [ "$CLEAN" = 1 ] && [ -d "$BUILD_DIR" ]; then
+      echo "==> Cleaning previous build"
+      rm -rf "$BUILD_DIR"
+    fi
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
       echo "==> Configuring"
       cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release ${qt_prefix:+-DCMAKE_PREFIX_PATH="$qt_prefix"}
@@ -329,6 +340,10 @@ pt_install_windows() {
       done
     fi
     [ -n "$qt_dir" ] || { echo "error: set QT_DIR or QT_PREFIX to your Qt 6 install prefix." >&2; exit 1; }
+    if [ "$CLEAN" = 1 ] && [ -d "$BUILD_DIR" ]; then
+      echo "==> Cleaning previous build"
+      rm -rf "$BUILD_DIR"
+    fi
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
       echo "==> Configuring"
       cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt_dir"

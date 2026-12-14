@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QImage>
 #include <QDateTime>
 #include <QFontMetricsF>
@@ -18,6 +19,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QTimer>
 #include <QWheelEvent>
@@ -36,6 +38,79 @@ constexpr int kPadTop = 4;
 bool isWordChar(char32_t ch) {
     if (ch <= U' ') return false;
     return QChar::isLetterOrNumber(ch) || ch == U'_' || ch == U'-' || ch == U'.' || ch == U'/';
+}
+
+QString shellQuote(const QString &path) {
+    static const QRegularExpression unsafe(QStringLiteral("[^A-Za-z0-9_@%+=:,./~-]"));
+    if (!path.contains(unsafe)) return path;
+    QString q = path;
+    q.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + q + QLatin1Char('\'');
+}
+
+bool mimeHasImage(const QMimeData *mime) {
+    if (!mime) return false;
+    if (mime->hasImage()) return true;
+    for (const QString &fmt : mime->formats()) {
+        if (fmt.startsWith(QStringLiteral("image/"), Qt::CaseInsensitive)) return true;
+    }
+    return false;
+}
+
+QString saveMimeImageToTempPng(const QMimeData *mime, const QString &prefix) {
+    if (!mime) return {};
+    const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+    QString path = QDir::temp().filePath(QStringLiteral("%1-%2.png").arg(prefix).arg(ms));
+    for (int n = 1; QFile::exists(path); ++n) {
+        path = QDir::temp().filePath(QStringLiteral("%1-%2-%3.png").arg(prefix).arg(ms).arg(n));
+    }
+
+    // Preserve exact PNG bytes when the clipboard already carries image/png (e.g. Ubuntu screenshot).
+    if (mime->hasFormat(QStringLiteral("image/png"))) {
+        const QByteArray raw = mime->data(QStringLiteral("image/png"));
+        if (raw.startsWith("\x89PNG\r\n\x1a\n")) {
+            QFile f(path);
+            if (f.open(QIODevice::WriteOnly)) {
+                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+                if (f.write(raw) == raw.size()) {
+                    f.close();
+                    return path;
+                }
+                f.close();
+                QFile::remove(path);
+            }
+        }
+    }
+
+    QImage img = qvariant_cast<QImage>(mime->imageData());
+    if (img.isNull() && mime == QApplication::clipboard()->mimeData()) {
+        img = QApplication::clipboard()->image();
+    }
+    if (img.isNull()) {
+        for (const QString &fmt : mime->formats()) {
+            if (fmt.startsWith(QStringLiteral("image/"), Qt::CaseInsensitive)) {
+                if (img.loadFromData(mime->data(fmt))) break;
+            }
+        }
+    }
+    if (!img.isNull() && img.save(path, "PNG")) {
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        return path;
+    }
+    return {};
+}
+
+bool appCanReadClipboardImage() {
+#if defined(Q_OS_LINUX)
+    const bool wayland = !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")
+        || qEnvironmentVariable("XDG_SESSION_TYPE").compare(QStringLiteral("wayland"), Qt::CaseInsensitive) == 0;
+    if (wayland) {
+        return !QStandardPaths::findExecutable(QStringLiteral("wl-paste")).isEmpty();
+    }
+    return !QStandardPaths::findExecutable(QStringLiteral("xclip")).isEmpty();
+#else
+    return true;
+#endif
 }
 
 #ifdef Q_OS_MACOS
@@ -492,14 +567,28 @@ void TerminalView::pasteClipboard() {
     const QMimeData *mime = QApplication::clipboard()->mimeData();
     QString text = QApplication::clipboard()->text();
     if (text.isEmpty()) {
-        // Image-only clipboard (e.g. a screenshot): a terminal can't paste pixels, so forward Ctrl+V
-        // and let the app (Claude Code, etc.) read the clipboard image itself.
-        if (mime && mime->hasImage()) {
-            m_scrollOffset = 0;
-            sendInput(QByteArrayLiteral("\x16"));
+        if (mime && mime->hasUrls()) {
+            QStringList parts;
+            for (const QUrl &u : mime->urls()) {
+                parts << shellQuote(u.isLocalFile() ? u.toLocalFile() : u.toString());
+            }
+            text = parts.join(QLatin1Char(' '));
+        } else if (mimeHasImage(mime)) {
+            // If a foreground CLI app (agy, Claude Code, etc.) is running and the OS has the
+            // clipboard tool it expects, forward Ctrl+V so the app reads the clipboard natively.
+            // Otherwise (e.g. Linux without xclip/wl-clipboard, or an idle shell), save the
+            // clipboard image via Qt to a temp PNG and paste its file path instead.
+            if (hasForegroundProcess() && appCanReadClipboardImage()) {
+                m_scrollOffset = 0;
+                sendInput(QByteArrayLiteral("\x16"));
+                return;
+            }
+            const QString path = saveMimeImageToTempPng(mime, QStringLiteral("plumterm-paste"));
+            if (path.isEmpty()) return;
+            text = shellQuote(path);
         }
-        return;
     }
+    if (text.isEmpty()) return;
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
     text.replace(QLatin1Char('\n'), QLatin1Char('\r'));
     QByteArray payload = text.toUtf8();
@@ -848,7 +937,10 @@ void TerminalView::contextMenuEvent(QContextMenuEvent *e) {
     copyAct->setEnabled(m_hasSelection);
 
     auto *pasteAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kPaste, m_dark), tr("Paste\t⌘V"), this, &TerminalView::pasteClipboard);
-    pasteAct->setEnabled(!QApplication::clipboard()->text().isEmpty());
+    const QMimeData *cbMime = QApplication::clipboard()->mimeData();
+    const bool canPaste = !QApplication::clipboard()->text().isEmpty()
+        || (cbMime && (cbMime->hasUrls() || mimeHasImage(cbMime)));
+    pasteAct->setEnabled(canPaste);
 
     menu.addSeparator();
 
@@ -866,17 +958,9 @@ void TerminalView::contextMenuEvent(QContextMenuEvent *e) {
     menu.exec(e->globalPos());
 }
 
-static QString shellQuote(const QString &path) {
-    static const QRegularExpression unsafe(QStringLiteral("[^A-Za-z0-9_@%+=:,./~-]"));
-    if (!path.contains(unsafe)) return path;
-    QString q = path;
-    q.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
-    return QLatin1Char('\'') + q + QLatin1Char('\'');
-}
-
 void TerminalView::dragEnterEvent(QDragEnterEvent *e) {
     const QMimeData *m = e->mimeData();
-    if (m->hasUrls() || m->hasImage() || m->hasText()) e->acceptProposedAction();
+    if (m->hasUrls() || mimeHasImage(m) || m->hasText()) e->acceptProposedAction();
 }
 
 // Like other terminals: dropped files insert their (shell-quoted) paths; raw image data is saved to a temp PNG first.
@@ -885,10 +969,9 @@ void TerminalView::dropEvent(QDropEvent *e) {
     QStringList parts;
     if (m->hasUrls()) {
         for (const QUrl &u : m->urls()) parts << shellQuote(u.isLocalFile() ? u.toLocalFile() : u.toString());
-    } else if (m->hasImage()) {
-        const QImage img = qvariant_cast<QImage>(m->imageData());
-        const QString path = QDir::temp().filePath(QStringLiteral("plumterm-drop-%1.png").arg(QDateTime::currentMSecsSinceEpoch()));
-        if (!img.isNull() && img.save(path, "PNG")) parts << shellQuote(path);
+    } else if (mimeHasImage(m)) {
+        const QString path = saveMimeImageToTempPng(m, QStringLiteral("plumterm-drop"));
+        if (!path.isEmpty()) parts << shellQuote(path);
     } else if (m->hasText()) {
         parts << m->text();
     }

@@ -95,6 +95,8 @@ signals:
 protected:
     void contextMenuEvent(QContextMenuEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
 
 private:
@@ -112,6 +114,8 @@ private:
     QToolButton *m_winCloseBtn = nullptr;
     QMenu *m_appMenu = nullptr;
     bool m_dark = true;
+    bool m_captionPressing = false;
+    QPoint m_captionPressPos;
     int m_nextId = 1;
     int m_activeId = -1;
 };
