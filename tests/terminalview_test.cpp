@@ -355,6 +355,24 @@ private slots:
         QCOMPARE(bar.tabIdAt(2), id1);
         QCOMPARE(bar.indexOfTab(id1), 2);
     }
+
+    void clearTerminalClearsBufferAndScrollback() {
+        TerminalView v;
+        sized(v, 400, 120);
+        for (int i = 0; i < 40; ++i) v.feedOutput(QStringLiteral("line %1\r\n").arg(i).toUtf8());
+        v.feedOutput("prompt% ");
+        QVERIFY(v.screen().scrollbackCount() > 0);
+        v.selectAllText();
+        QVERIFY(v.hasSelection());
+
+        v.clearTerminal();
+        QVERIFY(!v.hasSelection());
+        QCOMPARE(v.scrollOffset(), 0);
+        QCOMPARE(v.screen().scrollbackCount(), 0);
+        QCOMPARE(v.screen().cursorRow(), 0);
+        QCOMPARE(v.lineText(0).trimmed(), QStringLiteral("prompt%"));
+        QVERIFY(v.lineText(1).trimmed().isEmpty());
+    }
 };
 
 QTEST_MAIN(TerminalViewTest)

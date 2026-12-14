@@ -122,6 +122,26 @@ private slots:
         QCOMPARE(s.cursorCol(), 3);
         QCOMPARE(s.gridRow(0).cells[2].ch, U'x');
     }
+
+    void clearBufferKeepsCurrentLineAndClearsScrollback() {
+        TerminalScreen s(15, 4);
+        s.feed("sb1\r\nsb2\r\nout1\r\nout2\r\nprompt$ ls");
+        QCOMPARE(s.scrollbackCount(), 1);
+        QCOMPARE(s.cursorRow(), 3);
+        QCOMPARE(s.cursorCol(), 10);
+
+        s.clearBuffer();
+        QCOMPARE(s.scrollbackCount(), 0);
+        QCOMPARE(s.cursorRow(), 0);
+        QCOMPARE(s.cursorCol(), 10);
+        QCOMPARE(s.extractText(QPoint(0, 0), QPoint(15, 0)), QStringLiteral("prompt$ ls"));
+        QCOMPARE(s.extractText(QPoint(0, 1), QPoint(15, 3)).trimmed(), QString());
+
+        // Alternate screen grid is left intact by clearBuffer().
+        s.feed("\x1b[?1049h\x1b[1;1Halt content");
+        s.clearBuffer();
+        QCOMPARE(s.extractText(QPoint(0, 0), QPoint(15, 0)), QStringLiteral("alt content"));
+    }
 };
 
 QTEST_MAIN(TerminalScreenTest)

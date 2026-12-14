@@ -1,0 +1,31 @@
+{
+    "activePresetIds": [
+    ],
+    "archived": false,
+    "autoCompactEnabled": true,
+    "cliLastSyncedTurnIndex": {
+    },
+    "cliSessionIds": {
+    },
+    "createdMs": 1797181237090,
+    "estimatedContextTokens": 0,
+    "id": "s-f50e4292e0",
+    "isOpenTab": true,
+    "pinned": false,
+    "projectPath": "/Users/ahmed/Work/PlumTerm",
+    "reviewEnabled": true,
+    "rollingSummary": "",
+    "state": "idle",
+    "timeline": [
+    ],
+    "title": "New Session",
+    "totalCostUsd": 0,
+    "totalInputTokens": 0,
+    "totalOutputTokens": 0,
+    "turns": [
+    ],
+    "updatedMs": 1797181237090,
+    "verifyEnabled": true,
+    "verifyUiEnabled": false,
+    "worktreeEnabled": false
+}

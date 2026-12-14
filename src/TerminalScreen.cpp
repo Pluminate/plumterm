@@ -160,6 +160,19 @@ void TerminalScreen::clearScrollback() {
     m_scrollback.clear();
 }
 
+void TerminalScreen::clearBuffer() {
+    m_scrollback.clear();
+    if (m_altActive) return;
+    const int curRow = std::clamp(m_curRow, 0, m_rows - 1);
+    Line cur = std::move(m_priGrid[curRow]);
+    cur.wrapped = false;
+    for (int r = 0; r < m_rows; ++r) {
+        m_priGrid[r] = (r == 0) ? std::move(cur) : makeLine(m_cols);
+    }
+    m_curRow = 0;
+    m_wrapPending = false;
+}
+
 int TerminalScreen::charDisplayWidth(char32_t cp) {
     if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0)) return 0;
     // Combining marks (zero width)

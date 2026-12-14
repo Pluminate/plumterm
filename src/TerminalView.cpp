@@ -520,10 +520,9 @@ void TerminalView::selectAllText() {
 }
 
 void TerminalView::clearTerminal() {
-    m_screen.clearScrollback();
+    m_screen.clearBuffer();
     m_scrollOffset = 0;
     m_hasSelection = false;
-    sendInput(QByteArrayLiteral("\x0c"));
     update();
 }
 

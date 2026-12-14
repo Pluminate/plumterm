@@ -95,6 +95,7 @@ public:
     const Line &gridRow(int row) const { return activeGrid()[std::clamp(row, 0, m_rows - 1)]; }
 
     void clearScrollback();
+    void clearBuffer();
 
     // Extracts plain text between two (lineIndex, col) coordinates in [0 .. totalLines()-1].
     QString extractText(QPoint start, QPoint end) const;
