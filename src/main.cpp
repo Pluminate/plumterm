@@ -1,5 +1,7 @@
 #include <QApplication>
 #include <QDir>
+#include <QFile>
+#include <QIcon>
 #include <QJsonObject>
 #include <QPixmap>
 #include <QTimer>
@@ -9,6 +11,30 @@
 #include "MenuStyle.h"
 #include "TerminalPane.h"
 #include "TerminalView.h"
+
+#ifdef Q_OS_LINUX
+static QIcon resolveLinuxAppIcon() {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        appDir + QStringLiteral("/icon.png"),
+        appDir + QStringLiteral("/../packaging/plumterm-512.png"),
+        QStringLiteral("/usr/share/icons/hicolor/512x512/apps/plumterm.png"),
+    };
+    for (const QString &path : candidates) {
+        if (QFile::exists(path)) {
+            QPixmap px(path);
+            if (!px.isNull()) {
+                QIcon icon;
+                for (const int sz : {16, 32, 48, 64, 128, 256}) {
+                    icon.addPixmap(px.scaled(sz, sz, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+                }
+                return icon;
+            }
+        }
+    }
+    return QIcon::fromTheme(QStringLiteral("plumterm"));
+}
+#endif
 
 int main(int argc, char **argv) {
 #ifdef Q_OS_WIN
@@ -20,6 +46,13 @@ int main(int argc, char **argv) {
 #endif
     QApplication app(argc, argv);
     QApplication::setApplicationName("PlumTerm");
+#ifdef Q_OS_LINUX
+    QGuiApplication::setDesktopFileName(QStringLiteral("plumterm"));
+    const QIcon appIcon = resolveLinuxAppIcon();
+    if (!appIcon.isNull()) {
+        app.setWindowIcon(appIcon);
+    }
+#endif
     MenuStyle::installGlobalHook();
 
     QStringList args = app.arguments();

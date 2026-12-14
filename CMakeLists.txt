@@ -77,6 +77,12 @@ if(WIN32)
 endif()
 if(APPLE)
   target_link_libraries(plumterm PRIVATE "-framework CoreFoundation")
+elseif(UNIX)
+  add_custom_target(plumterm_copy_icon ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${CMAKE_CURRENT_SOURCE_DIR}/packaging/plumterm-512.png
+      $<TARGET_FILE_DIR:plumterm>/icon.png)
+  add_dependencies(plumterm plumterm_copy_icon)
 endif()
 
 qt_add_executable(corebridge_test tests/corebridge_test.cpp src/CoreBridge.h)
