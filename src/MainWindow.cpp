@@ -903,8 +903,12 @@ void MainWindow::changeEvent(QEvent *e) {
 #endif
         applyTheme(m_dark);
     }
+    else if (e->type() == QEvent::ActivationChange && isActiveWindow() && m_activePane) {
+        // Re-assert focus on the active pane so the cursor shows solid and blinks.
+        m_activePane->setActive(true);
+    }
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
-    else if (e->type() == QEvent::ActivationChange) {
+    if (e->type() == QEvent::ActivationChange) {
         updateWindowBorder();
     }
 #endif
