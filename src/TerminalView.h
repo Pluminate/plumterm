@@ -35,6 +35,7 @@ public:
     void setBackground(const QColor &bg) { m_bgOverride = bg; update(); }  // invalid = theme default
     QString currentDirectory() const;  // shell's cwd from the OS process, empty if unknown
     void copySelection();
+    void copySelectionClean();  // dedent + trim blank edge lines (for pasting TUI output)
     void pasteClipboard();
     void selectAllText();
     void clearTerminal();
@@ -118,5 +119,6 @@ private:
 
     bool m_selecting = false;
     bool m_hasSelection = false;
+    qint64 m_lastDoubleClickMs = 0;   // for triple-click (select whole line)
     QPoint m_selAnchor, m_selActive;  // x = col, y = line index in [0, totalLines)
 };

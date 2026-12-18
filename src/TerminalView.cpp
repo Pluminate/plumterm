@@ -563,6 +563,25 @@ void TerminalView::copySelection() {
     if (!text.isEmpty()) QApplication::clipboard()->setText(text);
 }
 
+// AI TUIs (Claude Code etc.) indent their output and pad it with blank lines, so a plain copy pastes
+// with stray leading spaces. This removes the common indent and blank lines at the start/end.
+void TerminalView::copySelectionClean() {
+    QStringList lines = selectedText().split(QLatin1Char('\n'));
+    while (!lines.isEmpty() && lines.first().trimmed().isEmpty()) lines.removeFirst();
+    while (!lines.isEmpty() && lines.last().trimmed().isEmpty()) lines.removeLast();
+    if (lines.isEmpty()) return;
+    int indent = INT_MAX;
+    for (const QString &l : lines) {
+        if (l.trimmed().isEmpty()) continue;
+        int n = 0;
+        while (n < l.size() && l[n] == QLatin1Char(' ')) ++n;
+        indent = std::min(indent, n);
+    }
+    if (indent == INT_MAX) indent = 0;
+    for (QString &l : lines) l = l.trimmed().isEmpty() ? QString() : l.mid(indent);
+    QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+}
+
 void TerminalView::pasteClipboard() {
     const QMimeData *mime = QApplication::clipboard()->mimeData();
     QString text = QApplication::clipboard()->text();
@@ -711,6 +730,12 @@ void TerminalView::keyPressEvent(QKeyEvent *e) {
     }
 
     const Qt::KeyboardModifiers mods = e->modifiers();
+    if ((mods & Qt::ControlModifier) && (mods & Qt::AltModifier) && !(mods & Qt::ShiftModifier)
+        && e->key() == Qt::Key_C && m_hasSelection) {
+        copySelectionClean();
+        e->accept();
+        return;
+    }
 #ifndef Q_OS_MACOS
     if ((mods & Qt::ControlModifier) && !(mods & (Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier))) {
         if (e->key() == Qt::Key_C && m_hasSelection) {
@@ -839,6 +864,18 @@ void TerminalView::mousePressEvent(QMouseEvent *e) {
                 return;
             }
         }
+        if (m_lastDoubleClickMs && QDateTime::currentMSecsSinceEpoch() - m_lastDoubleClickMs <= QApplication::doubleClickInterval()) {
+            // Triple-click: select the whole line.
+            m_lastDoubleClickMs = 0;
+            const int y = pixelToCell(e->position()).y();
+            m_selAnchor = QPoint(0, y);
+            m_selActive = QPoint(m_screen.cols(), y);
+            m_hasSelection = true;
+            m_selecting = false;
+            update();
+            e->accept();
+            return;
+        }
         m_selecting = true;
         m_hasSelection = false;
         m_selAnchor = pixelToCell(e->position());
@@ -868,6 +905,7 @@ void TerminalView::mouseReleaseEvent(QMouseEvent *e) {
 
 void TerminalView::mouseDoubleClickEvent(QMouseEvent *e) {
     if (e->button() != Qt::LeftButton) return;
+    m_lastDoubleClickMs = QDateTime::currentMSecsSinceEpoch();
     const QPoint cell = pixelToCell(e->position());
     const TerminalScreen::Line &ln = m_screen.lineAt(cell.y());
     if (ln.cells.isEmpty()) return;
@@ -935,6 +973,9 @@ void TerminalView::contextMenuEvent(QContextMenuEvent *e) {
 
     auto *copyAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCopy, m_dark), tr("Copy\t⌘C"), this, &TerminalView::copySelection);
     copyAct->setEnabled(m_hasSelection);
+
+    auto *copyCleanAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCopy, m_dark), tr("Copy Clean\t⌘⌥C"), this, &TerminalView::copySelectionClean);
+    copyCleanAct->setEnabled(m_hasSelection);
 
     auto *pasteAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kPaste, m_dark), tr("Paste\t⌘V"), this, &TerminalView::pasteClipboard);
     const QMimeData *cbMime = QApplication::clipboard()->mimeData();
