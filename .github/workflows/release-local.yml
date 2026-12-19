@@ -17,7 +17,7 @@ concurrency: release-local
 
 jobs:
   release:
-    runs-on: pluminate-release
+    runs-on: plumterm-release
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
