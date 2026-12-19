@@ -1,8 +1,7 @@
 name: Release
 
+# Manual only: tagged releases are built by release-local.yml on the self-hosted runner (GitHub-hosted minutes are not used).
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
