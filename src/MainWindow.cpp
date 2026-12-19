@@ -15,6 +15,8 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSettings>
+#include <QPointer>
+#include <QTimer>
 #include <QShortcut>
 #include <QStyleHints>
 #include <QVBoxLayout>
@@ -727,6 +729,18 @@ QWidget *deserializeNode(const QJsonObject &obj, QWidget *parent, QList<QPointer
     }
     return nullptr;
 }
+}
+
+void MainWindow::startAutosave() {
+    if (!qEnvironmentVariableIsEmpty("TP_SHOT") || !qEnvironmentVariableIsEmpty("TP_HEADLESS_EXIT")) return;
+    auto *timer = new QTimer(this);
+    timer->setInterval(5000);
+    connect(timer, &QTimer::timeout, this, [this] { saveSession(); saveWindowGeometry(); });
+    timer->start();
+    QPointer<MainWindow> self(this);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [self] {
+        if (self) { self->saveSession(); self->saveWindowGeometry(); }
+    });
 }
 
 bool MainWindow::restoreSession() {

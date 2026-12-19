@@ -5,6 +5,11 @@
 #include <QJsonObject>
 #include <QPixmap>
 #include <QTimer>
+#include <QSocketNotifier>
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <unistd.h>
+#endif
 #include "CoreBridge.h"
 #include "GlobalHotkey.h"
 #include "MainWindow.h"
@@ -79,6 +84,21 @@ int main(int argc, char **argv) {
 
     if (!headless) {
         w->show();
+        w->startAutosave();
+#ifdef Q_OS_UNIX
+        // SIGTERM/SIGHUP (logout, shutdown, reboot) -> quit cleanly so aboutToQuit saves the session.
+        static int sigPipe[2];
+        if (::pipe(sigPipe) == 0) {
+            auto handler = [](int) { const char c = 1; (void)!::write(sigPipe[1], &c, 1); };
+            struct sigaction sa {};
+            sa.sa_handler = handler;
+            sigemptyset(&sa.sa_mask);
+            sigaction(SIGTERM, &sa, nullptr);
+            sigaction(SIGHUP, &sa, nullptr);
+            auto *notifier = new QSocketNotifier(sigPipe[0], QSocketNotifier::Read, &app);
+            QObject::connect(notifier, &QSocketNotifier::activated, &app, [] { QCoreApplication::quit(); });
+        }
+#endif
 
         GlobalHotkey *hotkey = GlobalHotkey::instance();
         hotkey->startToggleServer();

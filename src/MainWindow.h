@@ -29,6 +29,8 @@ public:
     void openSettings();
     bool restoreSession();
     void saveSession();
+    // Periodically persist the session so a kill/reboot (no closeEvent) doesn't lose it.
+    void startAutosave();
     bool restoreWindowGeometry();
     void saveWindowGeometry() const;
 
