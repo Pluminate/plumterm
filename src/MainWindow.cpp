@@ -20,6 +20,7 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include "CoreBridge.h"
+#include "PaneSplitter.h"
 #include "GlobalHotkey.h"
 #include "MacWindow.h"
 #include "MenuStyle.h"
@@ -507,7 +508,7 @@ void MainWindow::splitActivePane(bool right) {
     TerminalPane *targetPane = m_activePane;
     const QString originCwd = targetPane->currentDirectory();
 
-    auto *splitter = new QSplitter(right ? Qt::Horizontal : Qt::Vertical);
+    auto *splitter = new PaneSplitter(right ? Qt::Horizontal : Qt::Vertical);
     splitter->setChildrenCollapsible(false);
     splitter->setHandleWidth(2);
 
@@ -708,7 +709,7 @@ QWidget *deserializeNode(const QJsonObject &obj, QWidget *parent, QList<QPointer
     }
     if (type == QStringLiteral("split")) {
         const QString dir = obj.value(QStringLiteral("direction")).toString();
-        auto *splitter = new QSplitter(dir == QStringLiteral("vertical") ? Qt::Horizontal : Qt::Vertical, parent);
+        auto *splitter = new PaneSplitter(dir == QStringLiteral("vertical") ? Qt::Horizontal : Qt::Vertical, parent);
         splitter->setChildrenCollapsible(false);
         splitter->setHandleWidth(2);
         const auto children = obj.value(QStringLiteral("children")).toArray();

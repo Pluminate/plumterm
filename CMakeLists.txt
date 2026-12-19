@@ -37,6 +37,7 @@ set(TP_SOURCES
   src/TerminalScreen.cpp src/TerminalScreen.h
   src/TerminalView.cpp src/TerminalView.h
   src/PaneHeader.cpp src/PaneHeader.h
+  src/PaneSplitter.cpp src/PaneSplitter.h
   src/TerminalPane.cpp src/TerminalPane.h
   src/TabBar.cpp src/TabBar.h
   src/SearchBar.cpp src/SearchBar.h
@@ -101,6 +102,11 @@ function(tp_qt_test name)
 endfunction()
 tp_qt_test(terminal_screen_test)
 tp_qt_test(terminalview_test)
+qt_add_executable(panesplitter_test tests/panesplitter_test.cpp src/PaneSplitter.cpp)
+target_include_directories(panesplitter_test PRIVATE src)
+target_link_libraries(panesplitter_test PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME panesplitter COMMAND panesplitter_test)
+set_tests_properties(panesplitter PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_test(NAME core_rust COMMAND cargo test --manifest-path ${TP_CORE_DIR}/Cargo.toml)
 add_test(NAME smoke COMMAND plumterm)

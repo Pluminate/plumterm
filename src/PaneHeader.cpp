@@ -350,6 +350,7 @@ void PaneHeader::mousePressEvent(QMouseEvent *e) {
         // Start a header drag: collect the splitter handle bordering this pane
         // on each axis (preceding handle, else following one).
         m_dragHandles.clear();
+        m_activeHandle = nullptr;
         m_dragStart = e->globalPosition().toPoint();
         bool haveH = false, haveV = false;
         QWidget *child = parentWidget();
@@ -361,8 +362,10 @@ void PaneHeader::mousePressEvent(QMouseEvent *e) {
                     const int idx = sp->indexOf(child);
                     const int handleIdx = idx > 0 ? idx : 1;
                     if (sp->count() > 1 && handleIdx < sp->count()) {
-                        m_dragHandles.append({sp, handleIdx, sp->sizes()});
-                        have = true;
+                        if (auto *h = dynamic_cast<SplitHandle *>(sp->handle(handleIdx))) {
+                            m_dragHandles.append(h);
+                            have = true;
+                        }
                     }
                 }
             }
@@ -399,23 +402,31 @@ void PaneHeader::mouseMoveEvent(QMouseEvent *e) {
         QFrame::mouseMoveEvent(e);
         return;
     }
-    const QPoint d = e->globalPosition().toPoint() - m_dragStart;
-    for (const auto &h : std::as_const(m_dragHandles)) {
-        if (!h.splitter) continue;
-        const int delta = h.splitter->orientation() == Qt::Horizontal ? d.x() : d.y();
-        QList<int> sizes = h.startSizes;
-        const int a = h.index - 1, b = h.index;
-        const int total = sizes[a] + sizes[b];
-        const int minA = 40;
-        const int newA = std::clamp(sizes[a] + delta, minA, std::max(minA, total - 40));
-        sizes[a] = newA;
-        sizes[b] = total - newA;
-        h.splitter->setSizes(sizes);
+    const QPoint now = e->globalPosition().toPoint();
+    if (!m_activeHandle) {
+        const QPoint d = now - m_dragStart;
+        if (std::max(std::abs(d.x()), std::abs(d.y())) < 3) {
+            e->accept();
+            return;
+        }
+        // Horizontal splitters have vertical dividers -> move with x motion.
+        const Qt::Orientation want = std::abs(d.x()) >= std::abs(d.y()) ? Qt::Horizontal : Qt::Vertical;
+        for (const auto &h : std::as_const(m_dragHandles)) {
+            if (h && h->orientation() == want) { m_activeHandle = h; break; }
+        }
+        if (!m_activeHandle) {
+            e->accept();
+            return;
+        }
+        m_activeHandle->beginDrag(QPointF(m_dragStart));
     }
+    m_activeHandle->dragTo(QPointF(now));
     e->accept();
 }
 
 void PaneHeader::mouseReleaseEvent(QMouseEvent *e) {
+    if (m_activeHandle) m_activeHandle->endDrag();
+    m_activeHandle = nullptr;
     m_dragHandles.clear();
     QFrame::mouseReleaseEvent(e);
 }

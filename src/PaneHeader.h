@@ -3,7 +3,9 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPoint>
+#include <QPointer>
 #include <QSplitter>
+#include "PaneSplitter.h"
 #include <QList>
 #include <QVector>
 #include <QTimer>
@@ -49,8 +51,10 @@ private:
     void showDiffMenu(const QPoint &globalPos);
 
     // Header-drag resizing: moves the splitter handles adjacent to this pane.
-    struct DragHandle { QSplitter *splitter; int index; QList<int> startSizes; };
-    QVector<DragHandle> m_dragHandles;
+    // The axis is locked on the first dominant movement so only one divider
+    // moves per drag (horizontal or vertical, never both).
+    QVector<QPointer<SplitHandle>> m_dragHandles;
+    QPointer<SplitHandle> m_activeHandle;
     QPoint m_dragStart;
 
     TerminalView *m_view = nullptr;
