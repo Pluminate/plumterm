@@ -5,6 +5,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 
+class QVBoxLayout;
 class TabBar;
 class TerminalPane;
 
@@ -28,6 +29,8 @@ public:
     void rerunLastCommand();
     void openSettings();
     bool restoreSession();
+    // Linux: show a dismissible banner offering to make PlumTerm the default terminal.
+    void showDefaultTerminalBannerIfNeeded();
     void saveSession();
     // Periodically persist the session so a kill/reboot (no closeEvent) doesn't lose it.
     void startAutosave();
@@ -73,6 +76,8 @@ private:
 
     TabBar *m_tabBar = nullptr;
     QStackedWidget *m_stack = nullptr;
+    QWidget *m_banner = nullptr;
+    QVBoxLayout *m_rootLayout = nullptr;
     QList<TabInfo> m_tabs;
     QPointer<TerminalPane> m_activePane;
     QPointer<QMenu> m_chevronMenu;

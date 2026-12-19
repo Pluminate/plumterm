@@ -10,6 +10,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QHBoxLayout>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QFileInfo>
+#include <QFile>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -142,6 +148,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *rootLayout = new QVBoxLayout(central);
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
+    m_rootLayout = rootLayout;
 
     m_tabBar = new TabBar(central);
     rootLayout->addWidget(m_tabBar);
@@ -1113,3 +1120,86 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *e) {
     return QMainWindow::eventFilter(obj, e);
 }
 #endif
+
+// --- default terminal suggestion (Linux) ---
+
+#if defined(Q_OS_LINUX)
+static bool plumTermIsDefaultTerminal() {
+    const QString self = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
+    const QString alt = QFileInfo(QStringLiteral("/usr/bin/x-terminal-emulator")).canonicalFilePath();
+    return !self.isEmpty() && alt == self;
+}
+#endif
+
+void MainWindow::showDefaultTerminalBannerIfNeeded() {
+#if defined(Q_OS_LINUX)
+    if (m_banner || !m_rootLayout) return;
+    if (!qEnvironmentVariableIsEmpty("TP_SHOT") || !qEnvironmentVariableIsEmpty("TP_HEADLESS_EXIT")) return;
+    if (!CoreBridge::settings().toObject().value(QStringLiteral("suggestDefaultTerminal")).toBool(true)) return;
+    if (plumTermIsDefaultTerminal()) return;
+    if (QStandardPaths::findExecutable(QStringLiteral("update-alternatives")).isEmpty()
+        && !QFile::exists(QStringLiteral("/usr/bin/update-alternatives"))) return;
+
+    auto *banner = new QFrame(this);
+    m_banner = banner;
+    banner->setObjectName(QStringLiteral("defaultTermBanner"));
+    banner->setStyleSheet(QStringLiteral(
+        "#defaultTermBanner { background:%1; border-bottom:1px solid %2; }"
+        "#defaultTermBanner QLabel { color:%3; }"
+        "#defaultTermBanner QPushButton { padding:3px 10px; border-radius:4px; border:1px solid %2; color:%3; background:transparent; }"
+        "#defaultTermBanner QPushButton:hover { background:%2; }"
+        "#defaultTermBanner QPushButton#primary { background:#8e4585; border-color:#8e4585; color:white; }"
+        "#defaultTermBanner QPushButton#primary:hover { background:#a4529a; }")
+        .arg(m_dark ? "#2a2433" : "#f1e9f5", m_dark ? "#4a3d57" : "#d8c6e2", m_dark ? "#e6e0ec" : "#2b2233"));
+    auto *row = new QHBoxLayout(banner);
+    row->setContentsMargins(12, 6, 8, 6);
+    row->setSpacing(8);
+    auto *label = new QLabel(tr("Make PlumTerm your default terminal?"), banner);
+    auto *setBtn = new QPushButton(tr("Set as default"), banner);
+    setBtn->setObjectName(QStringLiteral("primary"));
+    auto *laterBtn = new QPushButton(tr("Not now"), banner);
+    auto *neverBtn = new QPushButton(tr("Don't ask again"), banner);
+    for (auto *b : {setBtn, laterBtn, neverBtn}) b->setCursor(Qt::PointingHandCursor);
+    row->addWidget(label);
+    row->addStretch(1);
+    row->addWidget(setBtn);
+    row->addWidget(laterBtn);
+    row->addWidget(neverBtn);
+    m_rootLayout->insertWidget(1, banner);  // between tab bar and terminals
+
+    auto dismiss = [this] { if (m_banner) { m_banner->deleteLater(); m_banner = nullptr; } };
+    connect(laterBtn, &QPushButton::clicked, this, dismiss);
+    connect(neverBtn, &QPushButton::clicked, this, [dismiss] {
+        CoreBridge::setSettings(QStringLiteral("{\"suggestDefaultTerminal\":false}"));
+        dismiss();
+    });
+    connect(setBtn, &QPushButton::clicked, this, [this, label, setBtn, laterBtn, neverBtn, dismiss] {
+        const QString self = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
+        setBtn->setEnabled(false);
+        // x-terminal-emulator needs root: ask through polkit's graphical prompt.
+        auto *proc = new QProcess(this);
+        const QString script = QStringLiteral(
+            "update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator \"$1\" 60 && "
+            "update-alternatives --set x-terminal-emulator \"$1\"");
+        connect(proc, &QProcess::finished, this, [=](int code, QProcess::ExitStatus st) {
+            proc->deleteLater();
+            if (st == QProcess::NormalExit && code == 0) {
+                // Per-user settings: GNOME default terminal + xdg-terminal-exec list.
+                QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.desktop.default-applications.terminal"), QStringLiteral("exec"), self});
+                QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.desktop.default-applications.terminal"), QStringLiteral("exec-arg"), QStringLiteral("-e")});
+                const QString cfg = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+                QFile f(cfg + QStringLiteral("/xdg-terminals.list"));
+                if (QDir().mkpath(cfg) && f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write("plumterm.desktop\n");
+                label->setText(tr("PlumTerm is now your default terminal."));
+                setBtn->hide(); neverBtn->hide();
+                laterBtn->setText(tr("Close"));
+                QTimer::singleShot(4000, this, dismiss);
+            } else {
+                label->setText(tr("Could not set the default terminal (authorization cancelled or failed)."));
+                setBtn->setEnabled(true);
+            }
+        });
+        proc->start(QStringLiteral("pkexec"), {QStringLiteral("sh"), QStringLiteral("-c"), script, QStringLiteral("sh"), self});
+    });
+#endif
+}

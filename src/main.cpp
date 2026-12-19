@@ -126,6 +126,7 @@ int main(int argc, char **argv) {
     if (!headless) {
         w->show();
         w->startAutosave();
+        if (command.isEmpty()) w->showDefaultTerminalBannerIfNeeded();
 #ifdef Q_OS_UNIX
         // SIGTERM/SIGHUP (logout, shutdown, reboot) -> quit cleanly so aboutToQuit saves the session.
         static int sigPipe[2];

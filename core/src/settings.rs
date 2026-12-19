@@ -17,6 +17,7 @@ pub fn defaults() -> Map<String, Value> {
         "notificationThreshold": 120,
         "geminiToken": "",
         "restoreSession": true,
+        "suggestDefaultTerminal": true,
         "ghDesktopShortcut": "",
         "vscodeShortcut": "",
         "intellijShortcut": "",
