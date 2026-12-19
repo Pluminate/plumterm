@@ -189,6 +189,11 @@ void TerminalView::spawnIfReady() {
         delete m_ctx;
         m_ctx = nullptr;
         emit exited();
+        return;
+    }
+    if (!m_startupInput.isEmpty()) {
+        tp_pty_write(m_pty, reinterpret_cast<const uint8_t *>(m_startupInput.constData()), size_t(m_startupInput.size()));
+        m_startupInput.clear();
     }
 }
 

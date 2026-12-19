@@ -2,8 +2,10 @@
 Type=Application
 Name=PlumTerm
 Comment=Terminal emulator
-Exec=plumterm
+Exec=plumterm %U
 Icon=plumterm
 Terminal=false
-Categories=System;TerminalEmulator;
+Categories=System;TerminalEmulator;Utility;
 StartupWMClass=plumterm
+Keywords=terminal;shell;console;
+X-ExecArg=-e

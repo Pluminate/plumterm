@@ -17,6 +17,8 @@ public:
 
     // Spawn the shell in `cwd` (empty = home). The PTY is created as soon as the widget has a usable size.
     void start(const QString &cwd = {});
+    // Text typed into the shell right after it starts (used for `plumterm -e cmd`).
+    void setStartupInput(const QByteArray &b) { m_startupInput = b; }
     bool isRunning() const { return m_pty != 0; }
     bool hasForegroundProcess() const;
 
@@ -104,6 +106,7 @@ private:
     QTimer m_blinkTimer;
 
     QString m_pendingCwd;
+    QByteArray m_startupInput;
     QString m_oscCwd;
     bool m_startRequested = false;
     uint64_t m_pty = 0;

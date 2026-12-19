@@ -216,8 +216,9 @@ Comment=Modern, tabbed terminal emulator
 Exec=$lib/plumterm
 Icon=$lib/icon.png
 Terminal=false
-Categories=System;TerminalEmulator;
+Categories=System;TerminalEmulator;Utility;
 Keywords=terminal;shell;console;command;
+X-ExecArg=-e
 StartupWMClass=plumterm
 StartupNotify=true
 DESKTOP
@@ -230,6 +231,7 @@ DESKTOP
 
   echo "✅ PlumTerm installed: $bin/plumterm"
   echo "   Desktop entry: $apps/plumterm.desktop"
+  echo "   To make it the default terminal: $ROOT/packaging/set-default-terminal.sh $lib/plumterm"
   case ":$PATH:" in *":$bin:"*) ;; *) echo "note: add $bin to your PATH to run 'plumterm'." ;; esac
   if [ "$OPEN" = 1 ]; then
     if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -S /tmp/.X11-unix/X0 ]; then

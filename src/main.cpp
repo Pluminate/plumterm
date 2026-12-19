@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QIcon>
 #include <QJsonObject>
 #include <QPixmap>
@@ -69,17 +70,57 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    // Terminal-emulator CLI (so PlumTerm works as x-terminal-emulator / default terminal):
+    //   -e/-x/--command/--execute CMD [ARGS...]   run CMD instead of the shell prompt (rest of argv)
+    //   --working-directory[=]DIR, --cwd DIR      start directory
+    //   -T/--title/-t TITLE, --class/--name X     accepted and ignored
+    //   --                                        everything after is the command
+    //   DIR                                       bare existing directory = start directory
+    QString initCwd;
+    QStringList command;
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &a = args.at(i);
+        auto takeValue = [&](const QString &opt, QString *out) {
+            if (a == opt) { if (i + 1 < args.size()) *out = args.at(++i); return true; }
+            if (a.startsWith(opt + QLatin1Char('='))) { *out = a.mid(opt.size() + 1); return true; }
+            return false;
+        };
+        QString ignored;
+        if (a == QLatin1String("-e") || a == QLatin1String("-x") || a == QLatin1String("--command")
+            || a == QLatin1String("--execute") || a == QLatin1String("--")) {
+            command = args.mid(i + 1);
+            break;
+        }
+        if (takeValue(QStringLiteral("--working-directory"), &initCwd) || takeValue(QStringLiteral("--cwd"), &initCwd)
+            || takeValue(QStringLiteral("--title"), &ignored) || takeValue(QStringLiteral("-T"), &ignored)
+            || takeValue(QStringLiteral("-t"), &ignored) || takeValue(QStringLiteral("--class"), &ignored)
+            || takeValue(QStringLiteral("--name"), &ignored)) {
+            continue;
+        }
+        if (!a.startsWith(QLatin1Char('-')) && initCwd.isEmpty() && QFileInfo(a).isDir()) initCwd = a;
+    }
+    const bool explicitCwd = !initCwd.isEmpty();
+    if (!explicitCwd) initCwd = QDir::currentPath();
+
     auto *w = new MainWindow();
     w->setAttribute(Qt::WA_DeleteOnClose);
     w->restoreWindowGeometry();
-    QString initCwd = args.size() > 1 ? args.at(1) : QDir::currentPath();
-    if (args.size() <= 1
+    if (!explicitCwd
         && (initCwd == QLatin1String("/")
             || QDir::cleanPath(initCwd).compare(QDir::cleanPath(QCoreApplication::applicationDirPath()), Qt::CaseInsensitive) == 0)) {
         initCwd = QDir::homePath();
     }
-    if (!w->restoreSession()) {
+    if (!command.isEmpty() || !w->restoreSession()) {
         w->newTab(initCwd);
+        if (!command.isEmpty() && w->activePane() && w->activePane()->view()) {
+            QStringList quoted;
+            for (const QString &c : command) {
+                QString q = c;
+                q.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+                quoted << QLatin1Char('\'') + q + QLatin1Char('\'');
+            }
+            w->activePane()->view()->setStartupInput(QStringLiteral("exec ").toUtf8() + quoted.join(QLatin1Char(' ')).toUtf8() + "\n");
+        }
     }
 
     if (!headless) {
