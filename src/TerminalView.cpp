@@ -145,7 +145,7 @@ TerminalView::TerminalView(bool dark, QWidget *parent) : QWidget(parent), m_dark
     m_font.setPixelSize(13);
     updateMetrics();
 
-    m_screen.setReplyCallback([this](const QByteArray &reply) { sendInput(reply); });
+    m_screen.setReplyCallback([this](const QByteArray &reply) { writePty(reply); });
     m_screen.setTitleCallback([this](const QString &t) { emit titleChanged(t); });
     m_screen.setCwdCallback([this](const QString &c) {
         m_oscCwd = c;
@@ -253,6 +253,67 @@ void TerminalView::trackTypedInput(const QByteArray &bytes) {
 }
 
 void TerminalView::sendInput(const QByteArray &bytes) {
+    m_inputUndo.reset();  // input we don't model (AI bar, task buttons, mouse reports...)
+    writePty(bytes);
+}
+
+void TerminalView::sendTyped(const QByteArray &bytes) {
+    const QString s = QString::fromUtf8(bytes);
+    const bool printable = std::all_of(s.begin(), s.end(), [](QChar c) { return c >= QLatin1Char(' ') && c != QChar(0x7f); });
+    if (m_screen.usingAlternateScreen()) m_inputUndo.reset();  // full-screen apps: keys are commands
+    else if (bytes == "\x7f") m_inputUndo.backspace();
+    else if (printable && !s.isEmpty()) m_inputUndo.type(s);
+    else m_inputUndo.reset();
+    trackTypedInput(bytes);
+    writePty(bytes);
+}
+
+void TerminalView::sendPaste(const QString &text) {
+    const bool bracketed = m_screen.bracketedPaste();
+    // Unbracketed newlines run commands and tabs complete, so those can't be erased afterwards.
+    const bool undoable = !m_screen.usingAlternateScreen() && std::all_of(text.begin(), text.end(), [bracketed](QChar c) {
+        return (c >= QLatin1Char(' ') && c != QChar(0x7f)) || (bracketed && (c == QLatin1Char('\r') || c == QLatin1Char('\t')));
+    });
+    if (undoable) m_inputUndo.paste(text); else m_inputUndo.reset();
+    QByteArray payload = text.toUtf8();
+    if (bracketed) {
+        payload.prepend("\x1b[200~");
+        payload.append("\x1b[201~");
+        m_lineDirty = true;
+    } else {
+        trackTypedInput(payload);
+    }
+    writePty(payload);
+}
+
+void TerminalView::applyUndoStep(const InputUndo::Step &step) {
+    if (step.erase == 0 && step.insert.isEmpty()) return;
+    if ((step.insert.contains(QLatin1Char('\r')) || step.insert.contains(QLatin1Char('\t'))) && !m_screen.bracketedPaste()) {
+        m_inputUndo.reset();  // can't re-send safely without bracketed paste
+        return;
+    }
+    m_scrollOffset = 0;
+    m_hasSelection = false;
+    QByteArray bytes = QByteArray(step.erase, '\x7f') + step.insert.toUtf8();
+    if (step.paste && m_screen.bracketedPaste()) {
+        bytes = "\x1b[200~" + bytes + "\x1b[201~";
+        m_lineDirty = true;
+    } else {
+        trackTypedInput(bytes);
+    }
+    writePty(bytes);
+    update();
+}
+
+void TerminalView::undoInput() {
+    if (!m_screen.usingAlternateScreen()) applyUndoStep(m_inputUndo.undo());
+}
+
+void TerminalView::redoInput() {
+    if (!m_screen.usingAlternateScreen()) applyUndoStep(m_inputUndo.redo());
+}
+
+void TerminalView::writePty(const QByteArray &bytes) {
     if (m_pty && !bytes.isEmpty()) tp_pty_write(m_pty, reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
 }
 
@@ -615,14 +676,8 @@ void TerminalView::pasteClipboard() {
     if (text.isEmpty()) return;
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
     text.replace(QLatin1Char('\n'), QLatin1Char('\r'));
-    QByteArray payload = text.toUtf8();
-    if (m_screen.bracketedPaste()) {
-        payload.prepend("\x1b[200~");
-        payload.append("\x1b[201~");
-    }
     m_scrollOffset = 0;
-    if (m_screen.bracketedPaste()) m_lineDirty = true; else trackTypedInput(payload);
-    sendInput(payload);
+    sendPaste(text);
 }
 
 void TerminalView::selectAllText() {
@@ -728,6 +783,7 @@ QByteArray TerminalView::encodeKey(QKeyEvent *e) const {
 void TerminalView::keyPressEvent(QKeyEvent *e) {
     if (!isRunning()) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_C || e->key() == Qt::Key_Space) {
+            m_inputUndo.reset();
             start(m_pendingCwd.isEmpty() ? QDir::homePath() : m_pendingCwd);
             e->accept();
             return;
@@ -773,6 +829,16 @@ void TerminalView::keyPressEvent(QKeyEvent *e) {
             clearTerminal(); e->accept(); return;
         }
 #ifdef Q_OS_MACOS
+        else if (e->key() == Qt::Key_Z) {
+            if (mods & Qt::ShiftModifier) redoInput(); else undoInput();
+            e->accept(); return;
+        }
+#else
+        // Ctrl+Z must stay SIGTSTP, so undo/redo are Ctrl+Shift+Z / Ctrl+Shift+Y.
+        else if (e->key() == Qt::Key_Z) { undoInput(); e->accept(); return; }
+        else if (e->key() == Qt::Key_Y) { redoInput(); e->accept(); return; }
+#endif
+#ifdef Q_OS_MACOS
         // Cmd+Left/Right/Backspace/Enter edit the shell line like the Electron app did.
         if (!(mods & (Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier))) {
             QByteArray seq;
@@ -817,8 +883,7 @@ void TerminalView::keyPressEvent(QKeyEvent *e) {
     if (!bytes.isEmpty()) {
         m_scrollOffset = 0;
         m_hasSelection = false;
-        trackTypedInput(bytes);
-        sendInput(bytes);
+        sendTyped(bytes);
         update();
         e->accept();
         return;
@@ -831,8 +896,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent *e) {
     if (!commit.isEmpty()) {
         m_scrollOffset = 0;
         m_hasSelection = false;
-        trackTypedInput(commit.toUtf8());
-        sendInput(commit.toUtf8());
+        sendTyped(commit.toUtf8());
         update();
     }
     e->accept();
@@ -1022,14 +1086,12 @@ void TerminalView::dropEvent(QDropEvent *e) {
         parts << m->text();
     }
     if (parts.isEmpty()) return;
-    QByteArray payload = (parts.join(QLatin1Char(' ')) + QLatin1Char(' ')).toUtf8();
-    if (m_screen.bracketedPaste()) {
-        payload.prepend("\x1b[200~");
-        payload.append("\x1b[201~");
-    }
+    QString text = parts.join(QLatin1Char(' ')) + QLatin1Char(' ');
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
+    text.replace(QLatin1Char('\n'), QLatin1Char('\r'));
     m_scrollOffset = 0;
     setFocus();
-    sendInput(payload);
+    sendPaste(text);
     e->acceptProposedAction();
 }
 

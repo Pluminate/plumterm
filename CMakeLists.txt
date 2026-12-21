@@ -35,7 +35,7 @@ set(TP_SOURCES
   src/CoreBridge.h
   src/MenuStyle.cpp src/MenuStyle.h
   src/TerminalScreen.cpp src/TerminalScreen.h
-  src/TerminalView.cpp src/TerminalView.h
+  src/TerminalView.cpp src/TerminalView.h src/InputUndo.h
   src/PaneHeader.cpp src/PaneHeader.h
   src/PaneSplitter.cpp src/PaneSplitter.h
   src/TerminalPane.cpp src/TerminalPane.h

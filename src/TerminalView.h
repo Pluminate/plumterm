@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include "InputUndo.h"
 #include "TerminalScreen.h"
 
 // One terminal: a TerminalScreen painted by QPainter, wired to a Rust PTY session through CoreBridge.
@@ -39,6 +40,8 @@ public:
     void copySelection();
     void copySelectionClean();  // dedent + trim blank edge lines (for pasting TUI output)
     void pasteClipboard();
+    void undoInput();  // erase the last typed run or paste
+    void redoInput();
     void selectAllText();
     void clearTerminal();
     bool hasSelection() const { return m_hasSelection; }
@@ -116,6 +119,11 @@ private:
     qreal m_wheelCarry = 0.0;
 
     void trackTypedInput(const QByteArray &bytes);
+    void sendTyped(const QByteArray &bytes);  // keyboard/IME input, recorded for undo
+    void sendPaste(const QString &text);      // pasted/dropped text ('\r' newlines), recorded for undo
+    void writePty(const QByteArray &bytes);
+    void applyUndoStep(const InputUndo::Step &step);
+    InputUndo m_inputUndo;
     QString m_lineBuf;
     bool m_lineDirty = false;  // line was edited with keys we don't model (history recall, tab completion...)
     QString m_lastTypedCommand;

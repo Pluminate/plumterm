@@ -10,6 +10,7 @@ A modern, tabbed terminal application built with Qt 6 and Rust.
 - **Renamable Tabs:** Double-click any tab to give it a custom name.
 - **Global Hotkey:** Toggle app visibility from anywhere (default: `Cmd+Shift+T`).
 - **Rerun Shortcut:** Quickly rerun the last command with `Cmd+R` (customizable).
+- **Undo / Redo:** `Cmd+Z` erases the last typed word or paste at the prompt, `Cmd+Shift+Z` brings it back (Linux: `Ctrl+Shift+Z` / `Ctrl+Shift+Y`).
 - **macOS Optimized:** `Cmd+Q` quits the app, `Cmd+W` closes the window. Closing the last window also quits the app.
 - **Git Integration:** Status bar shows current branch, dirty files, and PR info.
 - **Change Count:** See the number of changed files at a glance directly in the status bar.

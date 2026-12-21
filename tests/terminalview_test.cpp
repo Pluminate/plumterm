@@ -180,6 +180,73 @@ private slots:
         QCOMPARE(v.lastTypedCommand(), QStringLiteral("ls"));
     }
 
+    void inputUndoSteps() {
+        InputUndo u;
+        u.type("l"); u.type("s"); u.type(" "); u.type("-");  // "ls " and "-" are separate words
+        u.paste("a\rb");
+        QCOMPARE(u.undo().erase, 3);
+        QCOMPARE(u.undo().erase, 1);
+        const auto again = u.redo();
+        QCOMPARE(again.insert, QStringLiteral("-"));
+        const auto pasted = u.redo();
+        QCOMPARE(pasted.insert, QStringLiteral("a\rb"));
+        QVERIFY(pasted.paste);
+
+        u.backspace(); u.backspace();
+        const auto restored = u.undo();
+        QCOMPARE(restored.insert, QStringLiteral("\rb"));  // undo restores erased text...
+        QVERIFY(restored.paste);                           // ...without running it
+
+        u.reset();
+        QCOMPARE(u.undo().erase, 0);
+        u.paste(QString::fromUtf8("\xF0\x9F\x98\x80"));  // one codepoint, one DEL
+        QCOMPARE(u.undo().erase, 1);
+    }
+
+    void cmdZUndoesAndRedoesAtShellPrompt() {
+        TerminalView v;
+        sized(v, 640, 320);
+        v.start("/tmp");
+        QVERIFY(v.isRunning());
+        auto key = [&](int k, const QString &t, Qt::KeyboardModifiers m = Qt::NoModifier) {
+            QKeyEvent e(QEvent::KeyPress, k, m, t);
+            QApplication::sendEvent(&v, &e);
+        };
+#ifdef Q_OS_MACOS
+        const Qt::KeyboardModifiers undoMods = Qt::ControlModifier, redoMods = Qt::ControlModifier | Qt::ShiftModifier;
+        const int redoKey = Qt::Key_Z;
+#else
+        const Qt::KeyboardModifiers undoMods = Qt::ControlModifier | Qt::ShiftModifier, redoMods = undoMods;
+        const int redoKey = Qt::Key_Y;
+#endif
+        auto screenText = [&] {
+            QString all;
+            for (int i = 0; i < v.screen().totalLines(); ++i) {
+                QString line = v.lineText(i);
+                while (line.endsWith(QLatin1Char(' '))) line.chop(1);
+                all += line + QLatin1Char('\n');
+            }
+            return all;
+        };
+        auto type = [&](const QString &str) { for (QChar c : str) key(c.toUpper().unicode(), QString(c)); };
+        QTRY_VERIFY_WITH_TIMEOUT(v.screen().bracketedPaste(), 15000);  // shell is at its prompt
+
+        QApplication::clipboard()->setText("zz-gone");
+        type("echo A$((1+1))");
+        v.pasteClipboard();
+        key(Qt::Key_Z, {}, undoMods);
+        key(Qt::Key_Return, "\r");
+        QTRY_VERIFY_WITH_TIMEOUT(screenText().contains("\nA2\n"), 10000);  // paste was erased
+
+        QTRY_VERIFY_WITH_TIMEOUT(v.screen().bracketedPaste(), 10000);
+        type("echo B$((1+1))");
+        v.pasteClipboard();
+        key(Qt::Key_Z, {}, undoMods);
+        key(redoKey, {}, redoMods);
+        key(Qt::Key_Return, "\r");
+        QTRY_VERIFY_WITH_TIMEOUT(screenText().contains("\nB2zz-gone\n"), 10000);  // redo put it back
+    }
+
     void realShellEchoAndExit() {
         TerminalView v;
         sized(v, 640, 320);
