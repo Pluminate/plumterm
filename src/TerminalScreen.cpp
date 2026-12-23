@@ -889,6 +889,13 @@ void TerminalScreen::dispatchOsc() {
     const QString payload = QString::fromUtf8(m_oscBuf.mid(semi + 1));
     if (code == "0" || code == "2") {
         if (m_onTitle) m_onTitle(payload);
+    } else if (code == "9") {
+        // "9;<number>;..." are ConEmu subcommands (9;4 is progress), not notifications.
+        bool subcommand = false;
+        payload.section(QLatin1Char(';'), 0, 0).toInt(&subcommand);
+        if (!subcommand && !payload.isEmpty() && m_onNotify) m_onNotify();
+    } else if (code == "777") {
+        if (payload.startsWith(QLatin1String("notify;")) && m_onNotify) m_onNotify();
     } else if (code == "7") {
         // file://<host>/<path>: the host is ignored, the path is percent-decoded.
         const QUrl url(payload);

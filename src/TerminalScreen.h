@@ -72,6 +72,8 @@ public:
     void setTitleCallback(std::function<void(const QString &)> cb) { m_onTitle = std::move(cb); }
     void setCwdCallback(std::function<void(const QString &)> cb) { m_onCwd = std::move(cb); }
     void setBellCallback(std::function<void()> cb) { m_onBell = std::move(cb); }
+    // Desktop-notification requests (OSC 9 / OSC 777;notify).
+    void setNotifyCallback(std::function<void()> cb) { m_onNotify = std::move(cb); }
 
     int cols() const { return m_cols; }
     int rows() const { return m_rows; }
@@ -183,5 +185,6 @@ private:
     std::function<void(const QString &)> m_onTitle;
     std::function<void(const QString &)> m_onCwd;
     std::function<void()> m_onBell;
+    std::function<void()> m_onNotify;
     void dispatchOsc();
 };

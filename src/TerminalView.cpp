@@ -153,8 +153,10 @@ TerminalView::TerminalView(bool dark, QWidget *parent) : QWidget(parent), m_dark
     });
     m_screen.setBellCallback([this] {
         emit bell();
+        emit attentionRequested();
         if (m_beepOnBell) QApplication::beep();
     });
+    m_screen.setNotifyCallback([this] { emit attentionRequested(); });
 
     m_blinkTimer.setInterval(530);
     connect(&m_blinkTimer, &QTimer::timeout, this, [this] {
@@ -223,11 +225,29 @@ void TerminalView::onExit(void *user, uint64_t) {
 void TerminalView::trackTypedInput(const QByteArray &bytes) {
     if (m_screen.usingAlternateScreen()) { m_lineBuf.clear(); m_lineDirty = false; return; }
     const QString text = QString::fromUtf8(bytes);
+    if (!m_promptValid && !text.isEmpty()) {
+        // First input of a new line: the cursor row currently holds just the prompt.
+        m_promptText = lineText(m_screen.scrollbackCount() + m_screen.cursorRow());
+        while (m_promptText.endsWith(QLatin1Char(' '))) m_promptText.chop(1);
+        m_promptText += QLatin1Char(' ');
+        m_promptValid = true;
+    }
     for (const QChar ch : text) {
         const ushort c = ch.unicode();
         if (c == '\r' || c == '\n') {
-            if (m_lineDirty) {
-                // History recall / completion was used: the typed buffer is unreliable, ask the shell history.
+            QString onScreen;
+            if (m_lineDirty && m_promptValid) {
+                // History recall / completion was used: read the edited command back off the screen.
+                const int row = m_screen.scrollbackCount() + m_screen.cursorRow();
+                QString t = lineText(row);
+                while (t.endsWith(QLatin1Char(' '))) t.chop(1);
+                if (t.size() > m_promptText.size() && t.startsWith(m_promptText)) onScreen = t.mid(m_promptText.size()).trimmed();
+            }
+            if (!onScreen.isEmpty()) {
+                if (onScreen != QLatin1String("exit") && onScreen != QLatin1String("clear")) m_lastTypedCommand = onScreen;
+            } else if (m_lineDirty) {
+                // Screen read failed (wrapped line, right prompt...): fall back to the shell history file,
+                // which lags behind for shells that only write it when a command finishes.
                 QPointer<TerminalView> self(this);
                 QTimer::singleShot(400, this, [self] {
                     if (!self) return;
@@ -238,11 +258,12 @@ void TerminalView::trackTypedInput(const QByteArray &bytes) {
                 const QString c = m_lineBuf.trimmed();
                 if (!c.isEmpty() && c != QLatin1String("exit") && c != QLatin1String("clear")) m_lastTypedCommand = c;
             }
-            m_lineBuf.clear(); m_lineDirty = false;
+            m_lineBuf.clear(); m_lineDirty = false; m_promptValid = false;
         } else if (c == 0x7f || c == 0x08) {
             if (!m_lineBuf.isEmpty()) m_lineBuf.chop(1);
         } else if (c == 0x15 || c == 0x03 || c == 0x04) {   // ^U, ^C, ^D
             m_lineBuf.clear(); m_lineDirty = false;
+            if (c != 0x15) m_promptValid = false;  // ^C/^D redraw the prompt
         } else if (c == 0x1b || c == '\t' || c < 0x20) {     // escapes (arrows), tab, other control keys
             m_lineDirty = true;
             if (c == 0x1b) return;  // swallow the rest of the escape sequence

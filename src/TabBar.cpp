@@ -4,10 +4,41 @@
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QTimer>
 #include <QStackedLayout>
 #include <QWindow>
 #include <algorithm>
 #include "MenuStyle.h"
+
+// Blinking "needs you" dot. Fades instead of hiding, so the title doesn't jump.
+class AttentionDot : public QWidget {
+public:
+    explicit AttentionDot(QWidget *parent) : QWidget(parent) {
+        setFixedSize(8, 8);
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        m_timer.setInterval(500);
+        connect(&m_timer, &QTimer::timeout, this, [this] { m_dim = !m_dim; update(); });
+        hide();
+    }
+
+protected:
+    void showEvent(QShowEvent *) override { m_dim = false; m_timer.start(); }
+    void hideEvent(QHideEvent *) override { m_timer.stop(); }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        QColor c(0xf5, 0x9e, 0x0b);  // amber, readable on both themes
+        if (m_dim) c.setAlpha(60);
+        p.setBrush(c);
+        p.drawEllipse(rect());
+    }
+
+private:
+    QTimer m_timer;
+    bool m_dim = false;
+};
 
 TabItem::TabItem(int id, const QString &title, QWidget *parent)
     : QFrame(parent), m_id(id), m_title(title) {
@@ -19,6 +50,9 @@ TabItem::TabItem(int id, const QString &title, QWidget *parent)
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(12, 0, 8, 0);
     layout->setSpacing(8);
+
+    m_dot = new AttentionDot(this);
+    layout->addWidget(m_dot, 0);
 
     m_label = new QLabel(title, this);
     m_label->setAlignment(Qt::AlignCenter);
@@ -121,6 +155,14 @@ void TabItem::setActive(bool active) {
 
 void TabItem::setCloseable(bool closeable) {
     m_closeBtn->setVisible(closeable);
+    updateElidedTitle();
+}
+
+void TabItem::setAttention(bool on) {
+    if (m_attention == on) return;
+    m_attention = on;
+    m_dot->setVisible(on);
+    layout()->activate();  // the tab keeps its size, so no resizeEvent re-elides
     updateElidedTitle();
 }
 
@@ -459,6 +501,16 @@ void TabBar::mouseDoubleClickEvent(QMouseEvent *e) {
         return;
     }
     QFrame::mouseDoubleClickEvent(e);
+}
+
+void TabBar::setTabAttention(int id, bool on) {
+    const int i = indexOfTab(id);
+    if (i >= 0) m_tabs.at(i)->setAttention(on);
+}
+
+bool TabBar::tabHasAttention(int id) const {
+    const int i = indexOfTab(id);
+    return i >= 0 && m_tabs.at(i)->hasAttention();
 }
 
 void TabBar::removeTab(int id) {

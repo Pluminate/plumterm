@@ -62,6 +62,7 @@ signals:
     void titleChanged(const QString &title);
     void cwdChanged(const QString &cwd);
     void bell();
+    void attentionRequested();  // bell or notification escape from the program
     void exited();
     void output(const QByteArray &bytes);  // raw PTY output, for mirroring
     void activated();
@@ -127,6 +128,8 @@ private:
     QString m_lineBuf;
     bool m_lineDirty = false;  // line was edited with keys we don't model (history recall, tab completion...)
     QString m_lastTypedCommand;
+    QString m_promptText;  // cursor-row text when the current line started (the prompt)
+    bool m_promptValid = false;
 
     bool m_selecting = false;
     bool m_hasSelection = false;

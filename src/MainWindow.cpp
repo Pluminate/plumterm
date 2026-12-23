@@ -12,6 +12,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QHBoxLayout>
+#include <algorithm>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QFileInfo>
@@ -160,10 +161,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     connect(m_tabBar, &TabBar::currentChanged, this, [this](int id) {
         if (auto *t = tabInfoForId(id)) {
-            m_stack->setCurrentWidget(t->container);
-            if (!t->panes.isEmpty() && t->panes.first()) {
-                setActivePane(t->panes.first());
+            // Land on the split that asked for attention, if any. Pick it before
+            // showing the tab: Qt's focus restore can clear another pane's flag.
+            TerminalPane *target = t->panes.isEmpty() ? nullptr : t->panes.first().data();
+            for (const auto &p : std::as_const(t->panes)) {
+                if (p && p->needsAttention()) { target = p; break; }
             }
+            m_stack->setCurrentWidget(t->container);
+            if (target) setActivePane(target);
         }
     });
 
@@ -482,6 +487,12 @@ TerminalPane *MainWindow::createPane(const QString &cwd, QWidget *parent) {
     });
     connect(pane, &TerminalPane::moveDragged, this, &MainWindow::showDropGuide);
     connect(pane, &TerminalPane::moveDropped, this, &MainWindow::dropPane);
+    connect(pane, &TerminalPane::attentionRequested, this, [this](TerminalPane *p) {
+        // Nothing to flag if the user is already looking at it.
+        if (p != m_activePane || !isActiveWindow()) p->setAttention(true);
+    });
+    connect(pane, &TerminalPane::attentionChanged, this,
+            qOverload<TerminalPane *>(&MainWindow::updateTabAttention));
     return pane;
 }
 
@@ -490,6 +501,19 @@ void MainWindow::setActivePane(TerminalPane *pane) {
     if (m_activePane) m_activePane->setActive(false);
     m_activePane = pane;
     if (m_activePane) m_activePane->setActive(true);
+}
+
+void MainWindow::updateTabAttention(TerminalPane *pane) {
+    // The pane is usually in a background tab, so search them all.
+    for (const auto &t : std::as_const(m_tabs)) {
+        if (t.panes.contains(pane)) updateTabAttention(t);
+    }
+}
+
+void MainWindow::updateTabAttention(const TabInfo &tab) {
+    const bool on = std::any_of(tab.panes.begin(), tab.panes.end(),
+                                [](const QPointer<TerminalPane> &p) { return p && p->needsAttention(); });
+    m_tabBar->setTabAttention(tab.id, on);
 }
 
 void MainWindow::newTab(const QString &cwd) {
@@ -577,6 +601,7 @@ void MainWindow::removePane(TerminalPane *pane) {
         closeTab(t->id);
         return;
     }
+    updateTabAttention(*t);
 
     if (m_dropGuide) m_dropGuide->hide();
 

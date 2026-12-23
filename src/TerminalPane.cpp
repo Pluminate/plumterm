@@ -48,6 +48,9 @@ TerminalPane::TerminalPane(const QString &cwd, QWidget *parent)
     connect(m_view, &TerminalView::activated, this, [this] {
         emit activated(this);
     });
+    connect(m_view, &TerminalView::attentionRequested, this, [this] {
+        emit attentionRequested(this);
+    });
 
     connect(m_header, &PaneHeader::splitRequested, this, [this](bool right) {
         emit splitRequested(this, right);
@@ -90,10 +93,17 @@ void TerminalPane::changeEvent(QEvent *e) {
 
 void TerminalPane::setActive(bool active) {
     m_isActive = active;
+    if (active) setAttention(false);
     if (m_header) m_header->setActive(active);
     if (active && m_view && !m_searchBar->isVisible() && !m_aiBar->isVisible() && (!m_taskBar || !m_taskBar->isVisible())) {
         m_view->setFocus();
     }
+}
+
+void TerminalPane::setAttention(bool on) {
+    if (m_attention == on) return;
+    m_attention = on;
+    emit attentionChanged(this);
 }
 
 void TerminalPane::setDark(bool dark) {

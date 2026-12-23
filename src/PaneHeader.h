@@ -1,6 +1,7 @@
 #pragma once
 #include <QFrame>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPoint>
 #include <QPointer>
@@ -48,9 +49,16 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override;
     void contextMenuEvent(QContextMenuEvent *e) override;
     bool eventFilter(QObject *obj, QEvent *ev) override;
+    void resizeEvent(QResizeEvent *e) override;
 
 private:
     void updateResizeCursor();
+    QString displayTitle() const;
+    void refreshTitle();
+    void updateTitleVisibility();
+    void beginTitleEdit();
+    void commitTitleEdit();
+    void onTerminalTitle(const QString &raw);
     void showFolderMenu(const QPoint &globalPos);
     void openInPluminate();
     void showBranchMenu(const QPoint &globalPos);
@@ -67,6 +75,11 @@ private:
     QLabel *m_grip = nullptr;
     bool m_moving = false;
     QLabel *m_folderLabel = nullptr;
+    QToolButton *m_titleBtn = nullptr;
+    QLineEdit *m_titleEdit = nullptr;
+    QString m_customTitle;   // user-set name (wins over everything)
+    QString m_autoTitle;     // AI session name from the terminal title
+    bool m_multiPane = false;
     QToolButton *m_branchBtn = nullptr;
     QLabel *m_statsLabel = nullptr;
     QToolButton *m_aiBtn = nullptr;

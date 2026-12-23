@@ -26,6 +26,9 @@ public:
     void setActive(bool active);
     void setDark(bool dark);
     bool isActive() const { return m_isActive; }
+    // Set when the program asks for the user; cleared when the pane is activated.
+    void setAttention(bool on);
+    bool needsAttention() const { return m_attention; }
 
     void runLastCommand();
     void rerunLastTypedCommand();  // Cmd+R: last command typed in this terminal, else the project run command
@@ -47,6 +50,8 @@ signals:
     void moveDragged(TerminalPane *pane, const QPoint &globalPos);
     void moveDropped(TerminalPane *pane, const QPoint &globalPos);
     void newTabRequested();
+    void attentionRequested(TerminalPane *pane);
+    void attentionChanged(TerminalPane *pane);
 
 protected:
     void mousePressEvent(QMouseEvent *e) override;
@@ -61,6 +66,7 @@ private:
     TaskBar *m_taskBar = nullptr;
     TerminalView *m_view = nullptr;
     bool m_isActive = false;
+    bool m_attention = false;
 
     QProcess *m_bgProcess = nullptr;
     QString m_bgCommand;

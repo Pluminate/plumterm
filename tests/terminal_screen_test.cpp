@@ -1,4 +1,5 @@
 #include <QtTest/QtTest>
+#include "TabBar.h"
 #include "TerminalScreen.h"
 
 // Escape-sequence fixtures for TerminalScreen (first five ported from pluminate's terminal_test.cpp).
@@ -113,6 +114,28 @@ private slots:
         QCOMPARE(bells, 1);
         s.feed("\x1b]0;t\x07");  // BEL here terminates the OSC, it is not a bell
         QCOMPARE(bells, 1);
+    }
+
+    void notificationEscapes() {
+        TerminalScreen s(20, 5);
+        int notes = 0;
+        s.setNotifyCallback([&notes] { ++notes; });
+        s.feed("\x1b]9;Claude needs your input\x07");
+        s.feed("\x1b]777;notify;Title;Body\x1b\\");
+        QCOMPARE(notes, 2);
+        s.feed("\x1b]9;4;1;50\x07\x1b]9;4\x07\x1b]0;title\x07\a");
+        QCOMPARE(notes, 2);
+    }
+
+    void tabAttention() {
+        TabBar bar;
+        const int a = bar.addTab(QStringLiteral("a"));
+        const int b = bar.addTab(QStringLiteral("b"));
+        bar.setTabAttention(a, true);
+        QVERIFY(bar.tabHasAttention(a));
+        QVERIFY(!bar.tabHasAttention(b));
+        bar.setTabAttention(a, false);
+        QVERIFY(!bar.tabHasAttention(a));
     }
 
     void wideCharsAndTrueColor() {

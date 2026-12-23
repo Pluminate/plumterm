@@ -61,6 +61,8 @@ private:
     };
 
     void setActivePane(TerminalPane *pane);
+    void updateTabAttention(TerminalPane *pane);
+    void updateTabAttention(const TabInfo &tab);
     void removePane(TerminalPane *pane);
     // Pane under the cursor during a move drag, and the edge nearest to it.
     TerminalPane *dropTargetAt(TerminalPane *source, const QPoint &globalPos, Qt::Edge *edge);
