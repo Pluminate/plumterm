@@ -56,6 +56,7 @@ private:
     QString displayTitle() const;
     void refreshTitle();
     void updateTitleVisibility();
+    void placeTitle();
     void beginTitleEdit();
     void commitTitleEdit();
     void onTerminalTitle(const QString &raw);

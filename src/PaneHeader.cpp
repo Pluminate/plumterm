@@ -1,6 +1,5 @@
 #include "PaneHeader.h"
 #include <QApplication>
-#include <algorithm>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
@@ -14,10 +13,11 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QPainterPath>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QtConcurrent>
+#include <algorithm>
 #include "CoreBridge.h"
 #include "TerminalView.h"
 
@@ -116,7 +116,6 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     m_titleBtn->setToolTip(QStringLiteral("Click to rename this pane"));
     m_titleBtn->setVisible(false);
     connect(m_titleBtn, &QToolButton::clicked, this, &PaneHeader::beginTitleEdit);
-    layout->addWidget(m_titleBtn);
 
     m_titleEdit = new QLineEdit(this);
     m_titleEdit->setFixedWidth(180);
@@ -124,9 +123,6 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     m_titleEdit->installEventFilter(this);
     m_titleEdit->setVisible(false);
     connect(m_titleEdit, &QLineEdit::editingFinished, this, &PaneHeader::commitTitleEdit);
-    layout->addWidget(m_titleEdit);
-
-    layout->addStretch();
 
     m_aiBtn = new QToolButton(this);
     m_aiBtn->setText(QStringLiteral("✨"));
@@ -316,7 +312,7 @@ void PaneHeader::refreshTitle() {
     // of the title color so it stays secondary to the name.
     {
         const qreal dpr = devicePixelRatioF();
-        QPixmap out(QSize(12, 12) * dpr);
+        QPixmap out(QSize(9, 10) * dpr);
         out.setDevicePixelRatio(dpr);
         out.fill(Qt::transparent);
         QPainter p(&out);
@@ -327,20 +323,21 @@ void PaneHeader::refreshTitle() {
         pen.setJoinStyle(Qt::RoundJoin);
         pen.setCapStyle(Qt::RoundCap);
         p.setPen(pen);
-        p.translate(6.2, 6.4);
+        p.translate(4.6, 5.0);
         p.rotate(45);
+        p.scale(0.82, 0.82);
         p.drawRect(QRectF(-1.7, -4.6, 3.4, 6.2));          // body
         p.drawLine(QPointF(-1.7, -2.8), QPointF(1.7, -2.8)); // eraser band
         const QPointF tip[3] = {{-1.7, 1.6}, {1.7, 1.6}, {0, 4.6}};
         p.drawPolygon(tip, 3);
         p.end();
         m_titleBtn->setIcon(QIcon(out));
-        m_titleBtn->setIconSize(QSize(12, 12));
+        m_titleBtn->setIconSize(QSize(9, 10));
         m_titleBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         m_titleBtn->setLayoutDirection(Qt::RightToLeft);
     }
     m_titleBtn->setStyleSheet(QStringLiteral(
-        "QToolButton { color: %1; font-size: 11px; font-weight: 500; border: none; padding: 2px 6px; }"
+        "QToolButton { color: %1; font-size: 11px; font-weight: 500; border: none; padding: 2px 5px; }"
         "QToolButton:hover { background-color: %2; border-radius: 3px; }"
     ).arg(c, m_dark ? QStringLiteral("#1a1a1a") : QStringLiteral("#e2e8f0")));
     updateTitleVisibility();
@@ -360,16 +357,28 @@ void PaneHeader::updateTitleVisibility() {
     const int need = m_titleBtn->sizeHint().width();
     const int side = qMax(used, 0);
     m_titleBtn->setVisible(m_multiPane && width() >= 2 * side + need);
+    placeTitle();
+}
+
+void PaneHeader::placeTitle() {
+    // Truly centered in the header, independent of what the left/right groups hold.
+    for (QWidget *w : {static_cast<QWidget *>(m_titleBtn), static_cast<QWidget *>(m_titleEdit)}) {
+        const QSize sz = w->sizeHint();
+        w->setGeometry((width() - sz.width()) / 2, (height() - sz.height()) / 2, sz.width(), sz.height());
+        w->raise();
+    }
 }
 
 void PaneHeader::resizeEvent(QResizeEvent *e) {
     QFrame::resizeEvent(e);
+    placeTitle();
     updateTitleVisibility();
 }
 
 void PaneHeader::beginTitleEdit() {
     m_titleEdit->setText(displayTitle());
     m_titleBtn->setVisible(false);
+    placeTitle();
     m_titleEdit->setVisible(true);
     m_titleEdit->setFocus();
     m_titleEdit->selectAll();
@@ -387,10 +396,13 @@ void PaneHeader::commitTitleEdit() {
 
 void PaneHeader::onTerminalTitle(const QString &raw) {
     // AI CLIs (Claude Code etc.) set the terminal title to "<spinner> <session name>".
-    static const QString spinners = QStringLiteral("✳✶✻✽✢·●○◐◓◑◒⠂⠐⠈⠁⠄⠠⠢⠆⠒⠖⠲⠴⠦⠤⠙⠹⠸⠼⠴⠧⠇⠏⠋");
+    static const QString symbols = QStringLiteral("✳✶✻✽✢·●○◐◓◑◒");
+    auto isSpinner = [](QChar ch) {
+        return symbols.contains(ch) || (ch.unicode() >= 0x2800 && ch.unicode() <= 0x28FF);  // Braille dots
+    };
     QString t = raw.trimmed();
     bool ai = false;
-    while (!t.isEmpty() && spinners.contains(t.at(0))) {
+    while (!t.isEmpty() && isSpinner(t.at(0))) {
         ai = true;
         t.remove(0, 1);
         t = t.trimmed();
@@ -449,6 +461,8 @@ void PaneHeader::updateStatus() {
     if (cwd.isEmpty()) cwd = m_lastCwd;
     if (cwd.isEmpty()) cwd = QDir::currentPath();
     m_lastCwd = cwd;
+    // The AI tool exited and the shell doesn't retitle: drop the stale session name.
+    if (!m_autoTitle.isEmpty() && !m_view->hasForegroundProcess()) m_autoTitle.clear();
 
     const QString folderName = QDir(cwd).dirName();
     m_folderLabel->setText(QStringLiteral("📁 %1").arg(folderName.isEmpty() ? cwd : folderName));
