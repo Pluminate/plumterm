@@ -15,7 +15,7 @@ A modern, tabbed terminal application built with Qt 6 and Rust.
 - **Git Integration:** Status bar shows current branch, dirty files, and PR info.
 - **Change Count:** See the number of changed files at a glance directly in the status bar.
 - **Open in GitHub Desktop:** Launch the current repo in GitHub Desktop with one click.
-- **Open in IntelliJ:** Open the current project directly in IntelliJ IDEA from the terminal.
+- **Open in Pluminate:** Open the current folder in the Pluminate IDE (offers a download link if it is not installed).
 - **Open in Finder:** Reveal the current working directory in Finder instantly.
 - **AI Commands:** Run AI-powered commands from within the terminal to assist with your workflow.
 - **Background Commands:** Run long-running commands in the background and get notified when they finish.

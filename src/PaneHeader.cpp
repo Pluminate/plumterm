@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <QClipboard>
 #include <QContextMenuEvent>
+#include <QDesktopServices>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QUrl>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -549,22 +553,34 @@ void PaneHeader::showFolderMenu(const QPoint &globalPos) {
 
     menu.addSeparator();
 
-    auto *openVSCode = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCode, m_dark), QStringLiteral("Open in VS Code"));
-    connect(openVSCode, &QAction::triggered, this, [this] {
-        CoreBridge::openIn(QStringLiteral("vscode"), m_lastCwd);
-    });
-
-    auto *openIntelliJ = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCode, m_dark), QStringLiteral("Open in IntelliJ IDEA"));
-    connect(openIntelliJ, &QAction::triggered, this, [this] {
-        CoreBridge::openIn(QStringLiteral("intellij"), m_lastCwd);
-    });
-
-    auto *openGithubDesktop = menu.addAction(MenuStyle::makeIcon(MenuIcons::kGit, m_dark), QStringLiteral("Open in GitHub Desktop"));
-    connect(openGithubDesktop, &QAction::triggered, this, [this] {
-        CoreBridge::openIn(QStringLiteral("githubdesktop"), m_lastCwd);
-    });
+    auto *openPluminate = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCode, m_dark), QStringLiteral("Open in Pluminate"));
+    connect(openPluminate, &QAction::triggered, this, &PaneHeader::openInPluminate);
 
     menu.exec(globalPos);
+}
+
+void PaneHeader::openInPluminate() {
+    const auto res = CoreBridge::openIn(QStringLiteral("pluminate"), m_lastCwd).toObject();
+    if (res.value(QStringLiteral("opened")).toBool()) return;
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Information);
+    box.setWindowTitle(QStringLiteral("Open in Pluminate"));
+    QPushButton *download = nullptr;
+    if (res.value(QStringLiteral("installed")).toBool()) {
+        box.setText(QStringLiteral("Couldn't open this folder in Pluminate."));
+        box.setInformativeText(m_lastCwd);
+        box.addButton(QMessageBox::Ok);
+    } else {
+        box.setText(QStringLiteral("Pluminate is not installed."));
+        box.setInformativeText(QStringLiteral("Install Pluminate to open this folder in it."));
+        download = box.addButton(QStringLiteral("Download Pluminate"), QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Cancel);
+    }
+    box.exec();
+    if (download && box.clickedButton() == download) {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://pluminate.com/download.html")));
+    }
 }
 
 void PaneHeader::showBranchMenu(const QPoint &globalPos) {

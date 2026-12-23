@@ -52,6 +52,7 @@ protected:
 private:
     void updateResizeCursor();
     void showFolderMenu(const QPoint &globalPos);
+    void openInPluminate();
     void showBranchMenu(const QPoint &globalPos);
     void showDiffMenu(const QPoint &globalPos);
 

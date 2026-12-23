@@ -31,7 +31,7 @@ int tp_session_save_json(const char *json);       // 1 ok / 0 invalid JSON or wr
 // ---- Safety, launchers, history ----
 int tp_verify_command(const char *cmd);           // 1 if valid sh syntax
 int tp_is_dangerous(const char *cmd);             // 1 for git/cd or aliases of them
-char *tp_open_in(const char *kind, const char *path); // kind: vscode|intellij|githubdesktop|finder -> JSON
+char *tp_open_in(const char *kind, const char *path); // kind: pluminate|githubdesktop|finder -> JSON
 char *tp_shell_history(uint32_t limit);           // JSON array, oldest first
 char *tp_last_shell_command(void);                // NULL when none
 
