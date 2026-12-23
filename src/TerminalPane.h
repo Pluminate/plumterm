@@ -43,10 +43,14 @@ signals:
     void activated(TerminalPane *pane);
     void splitRequested(TerminalPane *pane, bool right);
     void closeRequested(TerminalPane *pane);
+    void moveRequested(TerminalPane *pane, Qt::Edge side);
+    void moveDragged(TerminalPane *pane, const QPoint &globalPos);
+    void moveDropped(TerminalPane *pane, const QPoint &globalPos);
     void newTabRequested();
 
 protected:
     void mousePressEvent(QMouseEvent *e) override;
+    void changeEvent(QEvent *e) override;
 
 private:
     void runCommandInTerminal(const QString &cmd);

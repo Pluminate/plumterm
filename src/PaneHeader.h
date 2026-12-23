@@ -21,12 +21,17 @@ public:
     explicit PaneHeader(TerminalView *view, QWidget *parent = nullptr);
 
     void setActive(bool active);
+    void setMovable(bool movable);  // show the move grip (only useful with 2+ panes)
     void setDark(bool dark);
     void updateStatus();
     void setTaskStatus(bool running, const QString &command, int exitCode = 0);
 
 signals:
     void splitRequested(bool right);
+    void moveRequested(Qt::Edge side);
+    // Drag of the move grip, in global coordinates.
+    void moveDragged(const QPoint &globalPos);
+    void moveDropped(const QPoint &globalPos);
     void closeRequested();
     void runRequested();
     void runContextMenuRequested(const QPoint &globalPos);
@@ -58,6 +63,8 @@ private:
     QPoint m_dragStart;
 
     TerminalView *m_view = nullptr;
+    QLabel *m_grip = nullptr;
+    bool m_moving = false;
     QLabel *m_folderLabel = nullptr;
     QToolButton *m_branchBtn = nullptr;
     QLabel *m_statsLabel = nullptr;

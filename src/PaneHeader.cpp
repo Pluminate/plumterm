@@ -69,6 +69,13 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     layout->setContentsMargins(8, 2, 8, 2);
     layout->setSpacing(8);
 
+    m_grip = new QLabel(QStringLiteral("⠿"), this);
+    m_grip->setCursor(Qt::OpenHandCursor);
+    m_grip->setToolTip(QStringLiteral("Drag to move this pane"));
+    m_grip->setStyleSheet(QStringLiteral("color: #777777; font-size: 13px;"));
+    m_grip->setVisible(false);
+    layout->addWidget(m_grip);
+
     m_folderLabel = new QLabel(this);
     m_folderLabel->setCursor(Qt::PointingHandCursor);
     m_folderLabel->setStyleSheet(QStringLiteral("color: #aaaaaa; font-size: 11px; font-weight: 500;"));
@@ -244,6 +251,10 @@ void PaneHeader::setDark(bool dark) {
     setActive(m_isActive);
 }
 
+void PaneHeader::setMovable(bool movable) {
+    m_grip->setVisible(movable);
+}
+
 void PaneHeader::setActive(bool active) {
     m_isActive = active;
     if (m_dark) {
@@ -329,6 +340,12 @@ void PaneHeader::updateStatus() {
 }
 
 void PaneHeader::mousePressEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton && m_grip->isVisible() && m_grip->geometry().contains(e->pos())) {
+        m_moving = true;
+        m_grip->setCursor(Qt::ClosedHandCursor);
+        e->accept();
+        return;
+    }
     if (e->button() == Qt::LeftButton) {
         if (m_folderLabel->geometry().contains(e->pos())) {
             CoreBridge::openIn(QStringLiteral("finder"), m_lastCwd);
@@ -398,6 +415,11 @@ void PaneHeader::enterEvent(QEnterEvent *e) {
 }
 
 void PaneHeader::mouseMoveEvent(QMouseEvent *e) {
+    if (m_moving) {
+        emit moveDragged(e->globalPosition().toPoint());
+        e->accept();
+        return;
+    }
     if (m_dragHandles.isEmpty() || !(e->buttons() & Qt::LeftButton)) {
         QFrame::mouseMoveEvent(e);
         return;
@@ -425,6 +447,13 @@ void PaneHeader::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PaneHeader::mouseReleaseEvent(QMouseEvent *e) {
+    if (m_moving && e->button() == Qt::LeftButton) {
+        m_moving = false;
+        m_grip->setCursor(Qt::OpenHandCursor);
+        emit moveDropped(e->globalPosition().toPoint());
+        e->accept();
+        return;
+    }
     if (m_activeHandle) m_activeHandle->endDrag();
     m_activeHandle = nullptr;
     m_dragHandles.clear();
@@ -451,6 +480,17 @@ void PaneHeader::contextMenuEvent(QContextMenuEvent *e) {
 
     auto *splitDownAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kSplitDown, m_dark), QStringLiteral("Split Down\t⌘⇧D"));
     connect(splitDownAct, &QAction::triggered, this, [this] { emit splitRequested(false); });
+
+    if (m_grip->isVisible()) {
+        auto *moveMenu = menu.addMenu(QStringLiteral("Move Pane"));
+        MenuStyle::apply(moveMenu, m_dark);
+        const std::pair<const char *, Qt::Edge> sides[] = {
+            {"Left", Qt::LeftEdge}, {"Right", Qt::RightEdge}, {"Up", Qt::TopEdge}, {"Down", Qt::BottomEdge}};
+        for (const auto &[name, side] : sides) {
+            connect(moveMenu->addAction(QString::fromLatin1(name)), &QAction::triggered, this,
+                    [this, side = side] { emit moveRequested(side); });
+        }
+    }
 
     menu.addSeparator();
 

@@ -235,6 +235,18 @@ void MainWindow::setupMenuBar() {
     auto *splitDownAct = shellMenu->addAction(MenuStyle::makeIcon(MenuIcons::kSplitDown, m_dark), tr("Split Down\t⌘⇧D"), this, [this] { splitActivePane(false); });
     splitDownAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+D")));
 
+    auto *moveMenu = shellMenu->addMenu(tr("Move Pane"));
+    const std::tuple<QString, Qt::Edge, const char *> moves[] = {
+        {tr("Left"), Qt::LeftEdge, "Left"}, {tr("Right"), Qt::RightEdge, "Right"},
+        {tr("Up"), Qt::TopEdge, "Up"}, {tr("Down"), Qt::BottomEdge, "Down"}};
+    for (const auto &[label, side, key] : moves) {
+        auto *act = moveMenu->addAction(label, this, [this, side = side] { moveActivePane(side); });
+        act->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Shift+") + QLatin1String(key)));
+#ifndef Q_OS_MACOS
+        addAction(act);  // submenu actions aren't covered by addActions() below
+#endif
+    }
+
     shellMenu->addSeparator();
 
     auto *closePaneAct = shellMenu->addAction(MenuStyle::makeIcon(MenuIcons::kClose, m_dark), tr("Close Pane\t⌘W"), this, &MainWindow::closeActivePane);
@@ -464,6 +476,12 @@ TerminalPane *MainWindow::createPane(const QString &cwd, QWidget *parent) {
     connect(pane, &TerminalPane::closeRequested, this, [this](TerminalPane *p) {
         removePane(p);
     });
+    connect(pane, &TerminalPane::moveRequested, this, [this](TerminalPane *p, Qt::Edge side) {
+        setActivePane(p);
+        moveActivePane(side);
+    });
+    connect(pane, &TerminalPane::moveDragged, this, &MainWindow::showDropGuide);
+    connect(pane, &TerminalPane::moveDropped, this, &MainWindow::dropPane);
     return pane;
 }
 
@@ -560,26 +578,12 @@ void MainWindow::removePane(TerminalPane *pane) {
         return;
     }
 
-    QWidget *parentWidget = pane->parentWidget();
+    if (m_dropGuide) m_dropGuide->hide();
+
+    auto *parentSplit = qobject_cast<QSplitter *>(pane->parentWidget());
     pane->setParent(nullptr);
     pane->deleteLater();
-
-    if (auto *parentSplit = qobject_cast<QSplitter *>(parentWidget)) {
-        if (parentSplit->count() == 1) {
-            QWidget *survivor = parentSplit->widget(0);
-            QWidget *grandParent = parentSplit->parentWidget();
-            if (auto *grandSplit = qobject_cast<QSplitter *>(grandParent)) {
-                const int idx = grandSplit->indexOf(parentSplit);
-                const QList<int> oldSizes = grandSplit->sizes();
-                grandSplit->replaceWidget(idx, survivor);
-                grandSplit->setSizes(oldSizes);
-                parentSplit->deleteLater();
-            } else if (grandParent && grandParent->layout()) {
-                grandParent->layout()->replaceWidget(parentSplit, survivor);
-                parentSplit->deleteLater();
-            }
-        }
-    }
+    PaneSplitter::collapse(parentSplit);
 
     // Set focus to another remaining pane
     TerminalPane *nextPane = nullptr;
@@ -593,6 +597,77 @@ void MainWindow::closeActivePane() {
     if (m_activePane) {
         removePane(m_activePane);
     }
+}
+
+void MainWindow::focusPane(TerminalPane *pane) {
+    setActivePane(pane);
+    // Reparenting drops keyboard focus, even if the pane was already active.
+    if (pane && pane->view()) pane->view()->setFocus();
+}
+
+void MainWindow::moveActivePane(Qt::Edge side) {
+    auto *t = currentTabInfo();
+    if (!t || !m_activePane || !t->panes.contains(m_activePane)) return;
+    QList<QWidget *> panes;
+    for (const auto &p : std::as_const(t->panes)) {
+        if (p) panes.append(p);
+    }
+    TerminalPane *pane = m_activePane;
+    if (PaneSplitter::moveToward(pane, side, panes)) focusPane(pane);
+}
+
+TerminalPane *MainWindow::dropTargetAt(TerminalPane *source, const QPoint &globalPos, Qt::Edge *edge) {
+    auto *t = currentTabInfo();
+    if (!t || !t->panes.contains(source)) return nullptr;
+    for (const auto &p : std::as_const(t->panes)) {
+        if (!p || p == source) continue;
+        const QPoint local = p->mapFromGlobal(globalPos);
+        if (!p->rect().contains(local)) continue;
+        // Nearest edge, relative to the pane's size.
+        const double x = double(local.x()) / std::max(1, p->width());
+        const double y = double(local.y()) / std::max(1, p->height());
+        const double nearest = std::min({x, 1 - x, y, 1 - y});
+        *edge = nearest == x ? Qt::LeftEdge : nearest == 1 - x ? Qt::RightEdge
+              : nearest == y ? Qt::TopEdge : Qt::BottomEdge;
+        return p;
+    }
+    return nullptr;
+}
+
+void MainWindow::showDropGuide(TerminalPane *source, const QPoint &globalPos) {
+    Qt::Edge edge = Qt::LeftEdge;
+    TerminalPane *target = dropTargetAt(source, globalPos, &edge);
+    if (!target) {
+        if (m_dropGuide) m_dropGuide->hide();
+        return;
+    }
+    if (!m_dropGuide) {
+        m_dropGuide = new QWidget(this);
+        m_dropGuide->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_dropGuide->setAttribute(Qt::WA_StyledBackground);
+        m_dropGuide->setStyleSheet(QStringLiteral("background-color: rgba(56, 189, 248, 70); border: 2px solid #38bdf8;"));
+    }
+    QRect r(target->mapTo(this, QPoint(0, 0)), target->size());
+    switch (edge) {
+    case Qt::LeftEdge:   r.setWidth(r.width() / 2); break;
+    case Qt::RightEdge:  r.setLeft(r.left() + r.width() / 2); break;
+    case Qt::TopEdge:    r.setHeight(r.height() / 2); break;
+    case Qt::BottomEdge: r.setTop(r.top() + r.height() / 2); break;
+    }
+    m_dropGuide->setGeometry(r);
+    m_dropGuide->raise();
+    m_dropGuide->show();
+}
+
+void MainWindow::dropPane(TerminalPane *source, const QPoint &globalPos) {
+    if (m_dropGuide) m_dropGuide->hide();
+    Qt::Edge edge = Qt::LeftEdge;
+    QPointer<TerminalPane> target = dropTargetAt(source, globalPos, &edge);
+    if (!target) return;
+    // Deferred: don't reparent the header while it is handling the mouse event.
+    QTimer::singleShot(0, this, [this, src = QPointer<TerminalPane>(source), target, edge] {
+        if (src && target && PaneSplitter::dock(src, target, edge)) focusPane(src);
+    });
 }
 
 void MainWindow::rerunLastCommand() {

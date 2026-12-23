@@ -48,6 +48,18 @@ public:
     // rows-of-columns and vice versa. Pane widgets are reparented, not recreated.
     static bool flipAligned(PaneSplitter *a, PaneSplitter *b);
 
+    // Moving panes. Widgets are reparented, never recreated, so shells survive.
+
+    // Re-dock src on the given edge of dst, giving each half of dst's space.
+    static bool dock(QWidget *src, QWidget *dst, Qt::Edge edge);
+    // Exchange the positions of two widgets that live in splitters.
+    static bool swap(QWidget *a, QWidget *b);
+    // Move src one step: swap with the pane on that side, or, if there is none,
+    // turn a side-by-side pair into a stacked one (and vice versa).
+    static bool moveToward(QWidget *src, Qt::Edge side, const QList<QWidget *> &panes);
+    // Replace a splitter that has a single child left with that child.
+    static void collapse(QSplitter *splitter);
+
 protected:
     QSplitterHandle *createHandle() override;
 };

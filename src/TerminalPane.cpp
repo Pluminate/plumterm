@@ -14,6 +14,7 @@
 #include "CoreBridge.h"
 #include "MenuStyle.h"
 #include "PaneHeader.h"
+#include <QSplitter>
 #include "SearchBar.h"
 #include "TaskBar.h"
 #include "TaskOutputDialog.h"
@@ -30,6 +31,8 @@ TerminalPane::TerminalPane(const QString &cwd, QWidget *parent)
 
     m_header = new PaneHeader(m_view, this);
     layout->addWidget(m_header);
+    // A pane built directly inside a splitter gets no later ParentChange.
+    m_header->setMovable(qobject_cast<QSplitter *>(parentWidget()));
 
     m_searchBar = new SearchBar(m_view, this);
     layout->addWidget(m_searchBar);
@@ -54,6 +57,12 @@ TerminalPane::TerminalPane(const QString &cwd, QWidget *parent)
         emit splitRequested(this, right);
     });
 
+    connect(m_header, &PaneHeader::moveRequested, this, [this](Qt::Edge side) {
+        emit moveRequested(this, side);
+    });
+    connect(m_header, &PaneHeader::moveDragged, this, [this](const QPoint &p) { emit moveDragged(this, p); });
+    connect(m_header, &PaneHeader::moveDropped, this, [this](const QPoint &p) { emit moveDropped(this, p); });
+
     connect(m_header, &PaneHeader::closeRequested, this, [this] {
         emit closeRequested(this);
     });
@@ -70,6 +79,13 @@ TerminalPane::TerminalPane(const QString &cwd, QWidget *parent)
 
 QString TerminalPane::currentDirectory() const {
     return m_view ? m_view->currentDirectory() : QString();
+}
+
+void TerminalPane::changeEvent(QEvent *e) {
+    if (e->type() == QEvent::ParentChange && m_header) {
+        m_header->setMovable(qobject_cast<QSplitter *>(parentWidget()));
+    }
+    QWidget::changeEvent(e);
 }
 
 void TerminalPane::setActive(bool active) {

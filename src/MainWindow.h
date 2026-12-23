@@ -26,6 +26,7 @@ public:
     void splitActivePane(bool right);
     void splitPaneAt(int index, bool right);
     void closeActivePane();
+    void moveActivePane(Qt::Edge side);
     void rerunLastCommand();
     void openSettings();
     bool restoreSession();
@@ -61,6 +62,11 @@ private:
 
     void setActivePane(TerminalPane *pane);
     void removePane(TerminalPane *pane);
+    // Pane under the cursor during a move drag, and the edge nearest to it.
+    TerminalPane *dropTargetAt(TerminalPane *source, const QPoint &globalPos, Qt::Edge *edge);
+    void showDropGuide(TerminalPane *source, const QPoint &globalPos);
+    void dropPane(TerminalPane *source, const QPoint &globalPos);
+    void focusPane(TerminalPane *pane);
     bool confirmClose();
     int currentTabIndex() const;
     TabInfo *currentTabInfo();
@@ -80,6 +86,7 @@ private:
     QVBoxLayout *m_rootLayout = nullptr;
     QList<TabInfo> m_tabs;
     QPointer<TerminalPane> m_activePane;
+    QPointer<QWidget> m_dropGuide;
     QPointer<QMenu> m_chevronMenu;
     bool m_dark = true;
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)

@@ -1,6 +1,36 @@
 #include <QtTest>
 #include <QLabel>
+#include <QVBoxLayout>
 #include "PaneSplitter.h"
+
+namespace {
+// Two columns of two panes each.
+struct Grid {
+    QWidget window;
+    PaneSplitter *root = new PaneSplitter(Qt::Horizontal);
+    PaneSplitter *a = new PaneSplitter(Qt::Vertical), *b = new PaneSplitter(Qt::Vertical);
+    QLabel *a1 = new QLabel("a1"), *a2 = new QLabel("a2"), *b1 = new QLabel("b1"), *b2 = new QLabel("b2");
+
+    Grid() {
+        a->addWidget(a1); a->addWidget(a2);
+        b->addWidget(b1); b->addWidget(b2);
+        root->addWidget(a); root->addWidget(b);
+        (new QVBoxLayout(&window))->addWidget(root);
+        window.resize(400, 300);
+        window.show();
+        settle();
+    }
+    void settle() {
+        QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+    }
+    QList<QWidget *> panes() const { return {a1, a2, b1, b2}; }
+    void verify() {
+        for (QWidget *w : panes()) QVERIFY(w->isVisible() && w->width() > 0 && w->height() > 0);
+        for (auto *s : window.findChildren<PaneSplitter *>()) QCOMPARE(s->count(), 2);
+    }
+};
+}
 
 class PaneSplitterTest : public QObject {
     Q_OBJECT
@@ -34,6 +64,88 @@ private slots:
         QCOMPARE(a->widget(0), a1);
         QCOMPARE(a->widget(1), a2);
         QCOMPARE(b->widget(0), b1);
+    }
+
+    void dockMovesAPaneToEveryEdge() {
+        const Qt::Edge edges[] = {Qt::LeftEdge, Qt::RightEdge, Qt::TopEdge, Qt::BottomEdge};
+        for (Qt::Edge edge : edges) {
+            Grid g;
+            // Onto a pane in the other column: its old column collapses.
+            QVERIFY(PaneSplitter::dock(g.a1, g.b2, edge));
+            g.settle();
+            auto *wrapper = qobject_cast<PaneSplitter *>(g.a1->parentWidget());
+            QVERIFY(wrapper && wrapper == g.b2->parentWidget());
+            const bool first = edge == Qt::LeftEdge || edge == Qt::TopEdge;
+            QCOMPARE(wrapper->indexOf(g.a1), first ? 0 : 1);
+            QCOMPARE(wrapper->orientation(),
+                     edge == Qt::LeftEdge || edge == Qt::RightEdge ? Qt::Horizontal : Qt::Vertical);
+            QCOMPARE(g.a2->parentWidget(), g.root);
+            g.verify();
+        }
+    }
+
+    void dockOntoSiblingCollapsesTheOldSplitter() {
+        Grid g;
+        QVERIFY(PaneSplitter::dock(g.a2, g.a1, Qt::LeftEdge));
+        g.settle();
+        auto *wrapper = qobject_cast<PaneSplitter *>(g.a1->parentWidget());
+        QCOMPARE(wrapper->widget(0), g.a2);
+        QCOMPARE(wrapper->parentWidget(), g.root);
+        QCOMPARE(g.root->findChildren<PaneSplitter *>().size(), 2);
+        g.verify();
+    }
+
+    void dockReplacesTheRootSplitter() {
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        auto *root = new PaneSplitter(Qt::Horizontal);
+        auto *a = new QLabel("a"), *b = new QLabel("b");
+        root->addWidget(a); root->addWidget(b);
+        layout->addWidget(root);
+        window.resize(400, 300);
+        window.show();
+        QVERIFY(PaneSplitter::dock(b, a, Qt::TopEdge));
+        QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+        QCOMPARE(layout->count(), 1);
+        auto *now = qobject_cast<PaneSplitter *>(layout->itemAt(0)->widget());
+        QVERIFY(now);
+        QCOMPARE(now->orientation(), Qt::Vertical);
+        QCOMPARE(now->widget(0), b);
+        QCOMPARE(now->widget(1), a);
+        QVERIFY(a->isVisible() && b->isVisible());
+    }
+
+    void moveTowardSwapsWithTheNeighbour() {
+        Grid g;
+        QVERIFY(PaneSplitter::moveToward(g.a1, Qt::RightEdge, g.panes()));
+        g.settle();
+        QCOMPARE(g.b->widget(0), g.a1);
+        QCOMPARE(g.a->widget(0), g.b1);
+        QVERIFY(PaneSplitter::moveToward(g.a1, Qt::BottomEdge, g.panes()));
+        g.settle();
+        QCOMPARE(g.b->widget(0), g.b2);
+        QCOMPARE(g.b->widget(1), g.a1);
+        g.verify();
+        // Nothing further down, and the pair is already stacked.
+        QVERIFY(!PaneSplitter::moveToward(g.a1, Qt::BottomEdge, g.panes()));
+    }
+
+    void moveTowardTurnsSideBySideIntoStacked() {
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        auto *pair = new PaneSplitter(Qt::Horizontal);
+        auto *a = new QLabel("a"), *b = new QLabel("b");
+        pair->addWidget(a); pair->addWidget(b);
+        layout->addWidget(pair);
+        window.resize(400, 300);
+        window.show();
+        QVERIFY(PaneSplitter::moveToward(b, Qt::TopEdge, {a, b}));
+        QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+        auto *now = qobject_cast<PaneSplitter *>(a->parentWidget());
+        QCOMPARE(now->orientation(), Qt::Vertical);
+        QCOMPARE(now->widget(0), b);
     }
 };
 QTEST_MAIN(PaneSplitterTest)
