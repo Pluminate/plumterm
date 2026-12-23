@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRegularExpression>
@@ -120,6 +121,7 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     m_titleEdit = new QLineEdit(this);
     m_titleEdit->setFixedWidth(180);
     m_titleEdit->setPlaceholderText(QStringLiteral("Pane name"));
+    m_titleEdit->installEventFilter(this);
     m_titleEdit->setVisible(false);
     connect(m_titleEdit, &QLineEdit::editingFinished, this, &PaneHeader::commitTitleEdit);
     layout->addWidget(m_titleEdit);
@@ -197,6 +199,14 @@ bool PaneHeader::eventFilter(QObject *obj, QEvent *ev) {
         && static_cast<QMouseEvent *>(ev)->button() == Qt::MiddleButton) {
         m_taskDismissTimer.stop();
         m_taskIndicatorBtn->setVisible(false);
+        return true;
+    }
+    // Escape abandons a rename without committing.
+    if (obj == m_titleEdit && ev->type() == QEvent::KeyPress
+        && static_cast<QKeyEvent *>(ev)->key() == Qt::Key_Escape) {
+        m_titleEdit->setVisible(false);
+        refreshTitle();
+        if (m_view) m_view->setFocus();
         return true;
     }
     return QFrame::eventFilter(obj, ev);
@@ -292,6 +302,10 @@ QString PaneHeader::displayTitle() const {
 void PaneHeader::refreshTitle() {
     if (!m_titleBtn) return;
     const QString title = displayTitle();
+    // Called from the status poll too: skip the pixmap + stylesheet rebuild when nothing changed.
+    const QString key = QStringLiteral("%1|%2|%3").arg(title).arg(m_dark).arg(m_isActive);
+    if (key == m_titleKey) { updateTitleVisibility(); return; }
+    m_titleKey = key;
     QFontMetrics fm(m_titleBtn->font());
     const QString shown = fm.elidedText(title, Qt::ElideRight, 220);
     m_titleBtn->setText(shown);
@@ -382,10 +396,11 @@ void PaneHeader::onTerminalTitle(const QString &raw) {
         t = t.trimmed();
     }
     if (!ai) {
+        static const QRegularExpression userAtHost(QStringLiteral("^\\S+@\\S+"));
         // Plain title set by the shell: the running command, or the prompt's
         // path / user@host (which is not worth showing).
         const bool promptLike = t.isEmpty() || t.startsWith(QLatin1Char('/')) || t.startsWith(QLatin1Char('~'))
-            || QRegularExpression(QStringLiteral("^\\S+@\\S+")).match(t).hasMatch();
+            || userAtHost.match(t).hasMatch();
         const QString cmd = promptLike ? QString() : t;
         if (cmd != m_autoTitle) { m_autoTitle = cmd; refreshTitle(); }
         return;

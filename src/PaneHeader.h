@@ -78,6 +78,7 @@ private:
     QToolButton *m_titleBtn = nullptr;
     QLineEdit *m_titleEdit = nullptr;
     QString m_customTitle;   // user-set name (wins over everything)
+    QString m_titleKey;      // last rendered title/theme state
     QString m_autoTitle;     // AI session name from the terminal title
     bool m_multiPane = false;
     QToolButton *m_branchBtn = nullptr;

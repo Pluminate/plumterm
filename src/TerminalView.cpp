@@ -153,7 +153,6 @@ TerminalView::TerminalView(bool dark, QWidget *parent) : QWidget(parent), m_dark
     });
     m_screen.setBellCallback([this] {
         emit bell();
-        emit attentionRequested();
         if (m_beepOnBell) QApplication::beep();
     });
     m_screen.setNotifyCallback([this] { emit attentionRequested(); });
