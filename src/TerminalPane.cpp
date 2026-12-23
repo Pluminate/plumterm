@@ -70,7 +70,7 @@ TerminalPane::TerminalPane(const QString &cwd, QWidget *parent)
         emit closeRequested(this);
     });
 
-    connect(m_header, &PaneHeader::runRequested, this, &TerminalPane::runLastCommand);
+    connect(m_header, &PaneHeader::runRequested, this, [this] { runBackgroundTask(projectRunCommand()); });
     connect(m_header, &PaneHeader::runContextMenuRequested, this, &TerminalPane::showRunContextMenu);
     connect(m_header, &PaneHeader::aiRequested, this, &TerminalPane::toggleAi);
     connect(m_header, &PaneHeader::taskRequested, this, &TerminalPane::toggleTask);
@@ -270,14 +270,15 @@ void TerminalPane::runCommandInTerminal(const QString &cmd) {
 
 void TerminalPane::runLastCommand() {
     if (!m_view) return;
+    runCommandInTerminal(projectRunCommand());
+}
 
+// The project run command without a trailing "exit".
+QString TerminalPane::projectRunCommand() const {
     QString cmd = getProjectRunCommand(currentDirectory()).trimmed();
-
-    if (cmd.endsWith(QStringLiteral("; exit"))) cmd.chop(7);
-    if (cmd.endsWith(QStringLiteral("&& exit"))) cmd.chop(8);
-    cmd = cmd.trimmed();
-
-    runCommandInTerminal(cmd);
+    if (cmd.endsWith(QStringLiteral("; exit"))) cmd.chop(6);
+    if (cmd.endsWith(QStringLiteral("&& exit"))) cmd.chop(7);
+    return cmd.trimmed();
 }
 
 void TerminalPane::rerunLastTypedCommand() {

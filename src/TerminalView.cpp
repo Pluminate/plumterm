@@ -192,10 +192,41 @@ void TerminalView::spawnIfReady() {
         emit exited();
         return;
     }
-    if (!m_startupInput.isEmpty()) {
-        tp_pty_write(m_pty, reinterpret_cast<const uint8_t *>(m_startupInput.constData()), size_t(m_startupInput.size()));
-        m_startupInput.clear();
+    if (!m_startupInput.isEmpty()) setStartupInput(m_startupInput);
+}
+
+void TerminalView::setStartupInput(const QByteArray &b) {
+    m_startupInput = b;
+    if (!m_pty) return;  // spawnIfReady() sends it
+    writePty(m_startupInput);
+    m_startupInput.clear();
+    if (m_aiRestorePending) m_aiRestoreSince.start();
+}
+
+void TerminalView::restoreAiSession(const QString &command) {
+    m_aiCommand = m_lastTypedCommand = command;
+    m_aiRestorePending = true;
+    setStartupInput(command.toUtf8() + '\n');
+}
+
+QString TerminalView::aiRestoreCommand(bool refresh) {
+    if (!refresh) return m_aiCommand;
+    QString live = m_pty ? CoreBridge::ptyAiRestoreCommand(m_pty) : QString();
+#ifdef Q_OS_WIN
+    // No foreground process group to inspect: fall back to the command that was typed.
+    static const QRegularExpression aiTool(QStringLiteral("^(claude|codex|agy|opencode)(\\s|$)"));
+    if (hasForegroundProcess() && aiTool.match(m_lastTypedCommand).hasMatch()) live = m_lastTypedCommand;
+#endif
+    // A restored command may not have run yet (tab never shown, tool still starting): don't forget it.
+    const bool starting = m_aiRestorePending && (!m_aiRestoreSince.isValid() || m_aiRestoreSince.elapsed() < 30000);
+    if (!live.isEmpty()) {
+        m_aiCommand = live;
+        m_aiRestorePending = false;
+    } else if (!starting) {
+        m_aiCommand.clear();
+        m_aiRestorePending = false;
     }
+    return m_aiCommand;
 }
 
 // Reader thread -> GUI thread.
@@ -633,6 +664,7 @@ void TerminalView::focusInEvent(QFocusEvent *e) {
 
 void TerminalView::focusOutEvent(QFocusEvent *e) {
     QWidget::focusOutEvent(e);
+    refreshLinkCursor(false);  // the key release may go elsewhere (Cmd+Tab)
     m_blinkTimer.stop();
     m_cursorBlinkOn = true;
     update();
@@ -645,27 +677,9 @@ QString TerminalView::selectedText() const {
 }
 
 void TerminalView::copySelection() {
-    const QString text = selectedText();
+    if (!m_hasSelection) return;
+    const QString text = m_screen.extractText(m_selAnchor, m_selActive, true);
     if (!text.isEmpty()) QApplication::clipboard()->setText(text);
-}
-
-// AI TUIs (Claude Code etc.) indent their output and pad it with blank lines, so a plain copy pastes
-// with stray leading spaces. This removes the common indent and blank lines at the start/end.
-void TerminalView::copySelectionClean() {
-    QStringList lines = selectedText().split(QLatin1Char('\n'));
-    while (!lines.isEmpty() && lines.first().trimmed().isEmpty()) lines.removeFirst();
-    while (!lines.isEmpty() && lines.last().trimmed().isEmpty()) lines.removeLast();
-    if (lines.isEmpty()) return;
-    int indent = INT_MAX;
-    for (const QString &l : lines) {
-        if (l.trimmed().isEmpty()) continue;
-        int n = 0;
-        while (n < l.size() && l[n] == QLatin1Char(' ')) ++n;
-        indent = std::min(indent, n);
-    }
-    if (indent == INT_MAX) indent = 0;
-    for (QString &l : lines) l = l.trimmed().isEmpty() ? QString() : l.mid(indent);
-    QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
 }
 
 void TerminalView::pasteClipboard() {
@@ -801,6 +815,7 @@ QByteArray TerminalView::encodeKey(QKeyEvent *e) const {
 }
 
 void TerminalView::keyPressEvent(QKeyEvent *e) {
+    if (e->key() == Qt::Key_Control) refreshLinkCursor(true);  // Cmd on macOS
     if (!isRunning()) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_C || e->key() == Qt::Key_Space) {
             m_inputUndo.reset();
@@ -811,12 +826,6 @@ void TerminalView::keyPressEvent(QKeyEvent *e) {
     }
 
     const Qt::KeyboardModifiers mods = e->modifiers();
-    if ((mods & Qt::ControlModifier) && (mods & Qt::AltModifier) && !(mods & Qt::ShiftModifier)
-        && e->key() == Qt::Key_C && m_hasSelection) {
-        copySelectionClean();
-        e->accept();
-        return;
-    }
 #ifndef Q_OS_MACOS
     if ((mods & Qt::ControlModifier) && !(mods & (Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier))) {
         if (e->key() == Qt::Key_C && m_hasSelection) {
@@ -984,8 +993,22 @@ void TerminalView::mouseMoveEvent(QMouseEvent *e) {
         }
         return;
     }
-    const bool overLink = (e->modifiers() & kLinkModifier) && !urlUnder(e->position()).isEmpty();
+    updateLinkCursor(e->position(), e->modifiers() & kLinkModifier);
+}
+
+void TerminalView::updateLinkCursor(const QPointF &pos, bool linkModifier) {
+    const bool overLink = linkModifier && !urlUnder(pos).isEmpty();
     setCursor(overLink ? Qt::PointingHandCursor : Qt::IBeamCursor);
+}
+
+// The modifier can go down or up while the mouse is still.
+void TerminalView::refreshLinkCursor(bool linkModifier) {
+    if (underMouse()) updateLinkCursor(mapFromGlobal(QPointF(QCursor::pos())), linkModifier);
+}
+
+void TerminalView::keyReleaseEvent(QKeyEvent *e) {
+    if (e->key() == Qt::Key_Control) refreshLinkCursor(false);
+    QWidget::keyReleaseEvent(e);
 }
 
 void TerminalView::mouseReleaseEvent(QMouseEvent *e) {
@@ -1062,9 +1085,6 @@ void TerminalView::contextMenuEvent(QContextMenuEvent *e) {
 
     auto *copyAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCopy, m_dark), tr("Copy\t⌘C"), this, &TerminalView::copySelection);
     copyAct->setEnabled(m_hasSelection);
-
-    auto *copyCleanAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCopy, m_dark), tr("Copy Clean\t⌘⌥C"), this, &TerminalView::copySelectionClean);
-    copyCleanAct->setEnabled(m_hasSelection);
 
     auto *pasteAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kPaste, m_dark), tr("Paste\t⌘V"), this, &TerminalView::pasteClipboard);
     const QMimeData *cbMime = QApplication::clipboard()->mimeData();

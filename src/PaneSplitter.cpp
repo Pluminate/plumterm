@@ -11,6 +11,8 @@
 namespace {
 constexpr int kSnapPx = 10;
 constexpr int kMovedPx = 3;
+constexpr int kLinePx = 4;  // visible divider
+constexpr int kGrabPx = 8;  // resize cursor and drag target, centred on the line
 }
 
 // Transparent overlay painted over the window while dragging.
@@ -40,7 +42,7 @@ private:
 
 PaneSplitter::PaneSplitter(Qt::Orientation o, QWidget *parent) : QSplitter(o, parent) {
     setChildrenCollapsible(false);
-    setHandleWidth(2);
+    setHandleWidth(kLinePx);
 }
 
 QSplitterHandle *PaneSplitter::createHandle() {
@@ -189,8 +191,23 @@ bool PaneSplitter::moveToward(QWidget *src, Qt::Edge side, const QList<QWidget *
 
 SplitHandle::SplitHandle(Qt::Orientation o, PaneSplitter *s) : QSplitterHandle(o, s) {}
 
+// Like QSplitterHandle's own thin-handle mode, but with a wider target: the
+// widget overlaps its neighbours, the mask limits painting to the line, and
+// mouse events ignore the mask. Qt's base handler is deliberately not called.
+void SplitHandle::resizeEvent(QResizeEvent *e) {
+    constexpr int m = (kGrabPx - kLinePx) / 2;
+    const bool horiz = orientation() == Qt::Horizontal;
+    setContentsMargins(horiz ? m : 0, horiz ? 0 : m, horiz ? m : 0, horiz ? 0 : m);
+    setMask(QRegion(contentsRect()));
+    setAttribute(Qt::WA_MouseNoMask);
+    // The base handler sets this cursor; bypassing it means setting it here.
+    setCursor(horiz ? Qt::SplitHCursor : Qt::SplitVCursor);
+    QWidget::resizeEvent(e);
+}
+
 int SplitHandle::axisPos() const {
-    return orientation() == Qt::Horizontal ? x() : y();
+    // The divider's position, not the widget's: it overhangs by the grab margin.
+    return orientation() == Qt::Horizontal ? x() + contentsMargins().left() : y() + contentsMargins().top();
 }
 
 void SplitHandle::beginDrag(const QPointF &globalPos) {

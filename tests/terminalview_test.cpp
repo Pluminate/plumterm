@@ -151,6 +151,31 @@ private slots:
         QVERIFY(!v.hasSelection());
     }
 
+    void copyJoinsWordWrappedRows() {
+        auto copy = [&](const QStringList &rows, int endX = 40) {
+            TerminalView v;
+            sized(v, 400, 200);
+            const int cols = v.screen().cols();
+            QByteArray feed;
+            QStringList filled = rows;
+            // "@" expands to filler reaching close to the right edge.
+            for (QString &r : filled) r.replace("@", QString(cols - r.size() - 1, 'x'));
+            v.feedOutput(filled.join("\r\n").toUtf8());
+            v.selectAllText();
+            v.copySelection();
+            QString got = QApplication::clipboard()->text();
+            got.replace(QRegularExpression("x{3,}"), "@");
+            while (got.endsWith('\n')) got.chop(1);
+            return got;
+        };
+        QCOMPARE(copy({"  Nothing @", "  session, so."}), QString("Nothing @ session, so."));
+        QCOMPARE(copy({"  one @", "  two @", "  three"}), QString("one @ two @ three"));
+        QCOMPARE(copy({"short", "lines"}), QString("short\nlines"));
+        QCOMPARE(copy({"- first @", "  more", "- second @", "- third"}),
+                 QString("- first @ more\n- second @\n- third"));
+        QCOMPARE(copy({"  para @", "", "  next"}), QString("  para @\n\n  next"));
+    }
+
     void wheelScrollsHistory() {
         TerminalView v;
         sized(v, 400, 120);

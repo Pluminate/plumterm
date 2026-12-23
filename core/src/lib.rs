@@ -2,6 +2,7 @@
 //! (see `../plumterm_core.h`). Core never references Qt.
 
 pub mod ai;
+pub mod aisession;
 pub mod git;
 pub mod history;
 pub mod launch;

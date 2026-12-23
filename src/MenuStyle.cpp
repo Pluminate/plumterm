@@ -33,7 +33,7 @@ void styleDialog(QDialog *dlg) {
     dlg->setStyleSheet(QString(
         "QDialog, QMessageBox { background:%1; color:%2; }"
         "QLabel { color:%2; font-size:13px; font-weight:400; background:transparent; }"
-        "QLabel#qt_msgbox_label { font-size:14px; font-weight:600; min-width:340px; }"
+        "QLabel#qt_msgbox_label { font-size:14px; font-weight:600; }"
         "QLabel#qt_msgbox_informativelabel { color:%3; font-weight:400; }"
         "QPushButton { background:%4; color:%2; border:1px solid %5; border-radius:6px; padding:5px 14px; min-width:90px; font-size:12px; }"
         "QPushButton:hover { background:%6; }"

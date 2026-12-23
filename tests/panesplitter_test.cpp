@@ -95,6 +95,35 @@ private slots:
         g.verify();
     }
 
+    void handleIsGrabbableBeyondItsLine() {
+        for (const auto o : {Qt::Horizontal, Qt::Vertical}) {
+            PaneSplitter s(o);
+            s.addWidget(new QWidget);
+            s.addWidget(new QWidget);
+            s.resize(200, 200);
+            s.show();
+            QCoreApplication::processEvents();
+            int grab = 0;
+            for (int i = 0; i < 200; ++i) {
+                const QPoint p = o == Qt::Horizontal ? QPoint(i, 100) : QPoint(100, i);
+                if (qobject_cast<QSplitterHandle *>(s.childAt(p))) ++grab;
+            }
+            QCOMPARE(grab, 8);
+            QCOMPARE(s.handle(1)->mask().boundingRect().size(),
+                     o == Qt::Horizontal ? QSize(4, 200) : QSize(200, 4));
+            QCOMPARE(s.handle(1)->cursor().shape(),
+                     o == Qt::Horizontal ? Qt::SplitHCursor : Qt::SplitVCursor);
+
+            // Pressing and not moving must leave the divider where it is.
+            const QList<int> before = s.sizes();
+            auto *h = static_cast<SplitHandle *>(s.handle(1));
+            h->beginDrag(QPointF(100, 100));
+            h->dragTo(QPointF(100, 100));
+            h->endDrag();
+            QCOMPARE(s.sizes(), before);
+        }
+    }
+
     void dockReplacesTheRootSplitter() {
         QWidget window;
         auto *layout = new QVBoxLayout(&window);

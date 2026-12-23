@@ -212,7 +212,50 @@ QColor TerminalScreen::resolveColor(const ColorSpec &spec, bool dark, bool isFor
     return QColor(0xdf, 0xe1, 0xe5);
 }
 
-QString TerminalScreen::extractText(QPoint start, QPoint end) const {
+namespace {
+
+// Layout of one full screen row, in cell columns.
+struct RowShape {
+    int indent = 0;       // column of the first non-blank cell
+    int textColumn = 0;   // where a continuation row would start (past a list marker)
+    int end = 0;          // one past the last non-blank cell; 0 for a blank row
+    int firstWord = 0;    // width of the first word
+    bool marker = false;  // starts a list item, TUI bullet or prompt
+    bool table = false;   // box drawing
+};
+
+template <typename Cells>
+RowShape rowShape(const Cells &cells) {
+    auto blank = [&](int x) { return cells[x].ch == U' '; };
+    RowShape s;
+    s.end = int(cells.size());
+    while (s.end > 0 && blank(s.end - 1)) --s.end;
+    if (s.end == 0) return s;
+    while (blank(s.indent)) ++s.indent;
+    int x = s.indent;
+    while (x < s.end && !blank(x)) ++x;
+    s.firstWord = x - s.indent;
+    s.textColumn = s.indent;
+
+    const char32_t first = cells[s.indent].ch;
+    s.table = (first >= 0x2500 && first <= 0x257f) || first == U'|';
+    bool number = s.firstWord >= 2 && (cells[x - 1].ch == U'.' || cells[x - 1].ch == U')');
+    for (int i = s.indent; number && i < x - 1; ++i) number = cells[i].ch >= U'0' && cells[i].ch <= U'9';
+    static const std::u32string_view kMarkers = U"-*+•●⏺⎿>❯$%#";
+    s.marker = number || (s.firstWord == 1 && kMarkers.find(first) != std::u32string_view::npos);
+    if (s.marker) {
+        while (x < s.end && blank(x)) ++x;
+        s.textColumn = x;
+    }
+    return s;
+}
+
+// TUIs wrap a few columns short of the right edge.
+constexpr int kWrapMargin = 4;
+
+}  // namespace
+
+QString TerminalScreen::extractText(QPoint start, QPoint end, bool joinWordWrapped) const {
     if (start.y() > end.y() || (start.y() == end.y() && start.x() > end.x())) std::swap(start, end);
     const int total = totalLines();
     if (total <= 0) return {};
@@ -222,6 +265,9 @@ QString TerminalScreen::extractText(QPoint start, QPoint end) const {
     end.setX(std::clamp(end.x(), 0, m_cols));
 
     QString out;
+    bool joinedPrevious = false;  // this row continues the one above it
+    bool joinedAny = false;
+    int textColumn = -1;          // continuation column of the current paragraph
     for (int y = start.y(); y <= end.y(); ++y) {
         const Line &ln = lineAt(y);
         const int c0 = (y == start.y()) ? start.x() : 0;
@@ -235,8 +281,35 @@ QString TerminalScreen::extractText(QPoint start, QPoint end) const {
         if (y < end.y() || !ln.wrapped) {
             while (rowStr.endsWith(QLatin1Char(' '))) rowStr.chop(1);
         }
+        if (joinedPrevious) {
+            while (rowStr.startsWith(QLatin1Char(' '))) rowStr.remove(0, 1);
+        }
         out += rowStr;
-        if (y < end.y() && !ln.wrapped) out += QLatin1Char('\n');
+        joinedPrevious = false;
+        if (y == end.y()) break;
+        if (ln.wrapped) continue;
+
+        if (joinWordWrapped) {
+            const RowShape cur = rowShape(ln.cells);
+            const RowShape next = rowShape(lineAt(y + 1).cells);
+            if (textColumn < 0) textColumn = cur.textColumn;
+            joinedPrevious = cur.end > 0 && next.end > 0 && !cur.table && !next.table && !next.marker
+                             && next.indent == textColumn
+                             && cur.end + 1 + next.firstWord > int(ln.cells.size()) - kWrapMargin;
+        }
+        if (joinedPrevious) {
+            out += QLatin1Char(' ');
+            joinedAny = true;
+        } else {
+            out += QLatin1Char('\n');
+            textColumn = -1;
+        }
+    }
+    // A single rejoined paragraph shouldn't carry the TUI's left padding.
+    int length = out.size();
+    while (length > 0 && out[length - 1] == QLatin1Char('\n')) --length;
+    if (joinedAny && !out.left(length).contains(QLatin1Char('\n'))) {
+        while (out.startsWith(QLatin1Char(' '))) out.remove(0, 1);
     }
     return out;
 }

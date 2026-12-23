@@ -70,6 +70,7 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     : QFrame(parent), m_view(view) {
     setObjectName(QStringLiteral("paneHeader"));
     setFixedHeight(28);
+    setMouseTracking(true);  // refresh the resize cursor if splits change under the pointer
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(8, 2, 8, 2);
@@ -128,6 +129,7 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     m_aiBtn->setText(QStringLiteral("✨"));
     m_aiBtn->setToolTip(QStringLiteral("Ask AI (Cmd+G)"));
     m_aiBtn->setAutoRaise(true);
+    m_aiBtn->setCursor(Qt::PointingHandCursor);
     m_aiBtn->setStyleSheet(QStringLiteral(
         "QToolButton { color: #888888; font-size: 12px; border: none; padding: 2px 4px; }"
         "QToolButton:hover { color: #f1c40f; background-color: #1a1a1a; border-radius: 3px; }"
@@ -163,7 +165,7 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
 
     m_runBtn = new QToolButton(this);
     m_runBtn->setText(QStringLiteral("▶"));
-    m_runBtn->setToolTip(QStringLiteral("Run (Cmd+R) · Right-click to configure"));
+    m_runBtn->setToolTip(QStringLiteral("Run in background · Right-click for options"));
     m_runBtn->setAutoRaise(true);
     m_runBtn->setCursor(Qt::PointingHandCursor);
     m_runBtn->setStyleSheet(QStringLiteral(
@@ -302,9 +304,6 @@ void PaneHeader::refreshTitle() {
     const QString key = QStringLiteral("%1|%2|%3").arg(title).arg(m_dark).arg(m_isActive);
     if (key == m_titleKey) { updateTitleVisibility(); return; }
     m_titleKey = key;
-    QFontMetrics fm(m_titleBtn->font());
-    const QString shown = fm.elidedText(title, Qt::ElideRight, 220);
-    m_titleBtn->setText(shown);
     m_titleBtn->setToolTip(QStringLiteral("%1\nClick to rename this pane").arg(title));
     const QString c = m_dark ? (m_isActive ? QStringLiteral("#cccccc") : QStringLiteral("#777777"))
                              : (m_isActive ? QStringLiteral("#334155") : QStringLiteral("#64748b"));
@@ -345,18 +344,20 @@ void PaneHeader::refreshTitle() {
 
 void PaneHeader::updateTitleVisibility() {
     if (!m_titleBtn || (m_titleEdit && m_titleEdit->isVisible())) return;
-    // Only with 2+ panes, and only when it fits between the left and right groups.
-    int used = 40;
-    for (QWidget *w : {static_cast<QWidget *>(m_grip), static_cast<QWidget *>(m_folderLabel),
-                       static_cast<QWidget *>(m_branchBtn), static_cast<QWidget *>(m_statsLabel),
-                       static_cast<QWidget *>(m_aiBtn), static_cast<QWidget *>(m_taskBtn),
-                       static_cast<QWidget *>(m_taskIndicatorBtn), static_cast<QWidget *>(m_runBtn)}) {
-        if (w && !w->isHidden()) used += w->sizeHint().width() + 8;
-    }
-    // Centered, so reserve room on both sides of the title.
-    const int need = m_titleBtn->sizeHint().width();
-    const int side = qMax(used, 0);
-    m_titleBtn->setVisible(m_multiPane && width() >= 2 * side + need);
+    // Centered, so each side reserves the wider of the left and right groups.
+    const auto groupWidth = [](std::initializer_list<QWidget *> group) {
+        int w = 20;  // header margin and breathing room
+        for (QWidget *x : group)
+            if (x && !x->isHidden()) w += x->sizeHint().width() + 8;
+        return w;
+    };
+    const int side = qMax(groupWidth({m_grip, m_folderLabel, m_branchBtn, m_statsLabel}),
+                          groupWidth({m_aiBtn, m_taskBtn, m_taskIndicatorBtn, m_runBtn}));
+    // Shorten a long name to the room left; hide only when almost nothing fits.
+    constexpr int kPencilAndPadding = 30, kMinText = 40, kMaxText = 320;
+    const int room = qMin(width() - 2 * side - kPencilAndPadding, kMaxText);
+    m_titleBtn->setText(m_titleBtn->fontMetrics().elidedText(displayTitle(), Qt::ElideRight, qMax(room, 0)));
+    m_titleBtn->setVisible(m_multiPane && room >= kMinText);
     placeTitle();
 }
 
@@ -593,6 +594,7 @@ void PaneHeader::mouseMoveEvent(QMouseEvent *e) {
         e->accept();
         return;
     }
+    if (e->buttons() == Qt::NoButton) updateResizeCursor();
     if (m_dragHandles.isEmpty() || !(e->buttons() & Qt::LeftButton)) {
         QFrame::mouseMoveEvent(e);
         return;

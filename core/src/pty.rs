@@ -240,6 +240,46 @@ fn has_child_process(parent_pid: u32) -> bool {
     }
 }
 
+/// Restore command for the AI CLI in the session's foreground, if one is running there.
+#[cfg(unix)]
+pub fn ai_restore_command(id: u64) -> Option<String> {
+    let pid = {
+        let sessions = sessions().lock().unwrap();
+        let s = sessions.get(&id)?;
+        let pgid = s.master.process_group_leader()?;
+        if pgid <= 0 || Some(pgid as u32) == s.child.process_id() { return None; }
+        pgid as u32
+    };
+    crate::aisession::restore_command(&process_argv(pid)?, pid, &crate::aisession::claude_dir())
+}
+
+#[cfg(not(unix))]
+pub fn ai_restore_command(_id: u64) -> Option<String> { None }
+
+#[cfg(target_os = "macos")]
+fn process_argv(pid: u32) -> Option<Vec<String>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+    let mut size: libc::size_t = 0;
+    let null = std::ptr::null_mut();
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, null, &mut size, null, 0) } != 0 { return None; }
+    let mut buf = vec![0u8; size];
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr() as *mut c_void, &mut size, null, 0) } != 0 { return None; }
+    buf.truncate(size);
+    // Layout: argc (i32), executable path, NUL padding, then argc NUL-terminated arguments.
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
+    let rest = &buf[4..];
+    let exec_end = rest.iter().position(|&b| b == 0)?;
+    let start = exec_end + rest[exec_end..].iter().position(|&b| b != 0)?;
+    Some(rest[start..].split(|&b| b == 0).take(argc.max(0) as usize).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn process_argv(pid: u32) -> Option<Vec<String>> {
+    let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let raw = raw.strip_suffix(&[0]).unwrap_or(&raw);
+    Some(raw.split(|&b| b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
+}
+
 #[cfg(target_os = "macos")]
 fn process_cwd(pid: u32) -> Option<String> {
     let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
@@ -370,6 +410,12 @@ pub extern "C" fn tp_pty_cwd(id: u64) -> *mut c_char {
     match cwd(id) { Some(c) => crate::store::to_c(c), None => std::ptr::null_mut() }
 }
 
+/// Command restoring the foreground AI session (free with `tp_string_free`), or NULL.
+#[no_mangle]
+pub extern "C" fn tp_pty_ai_restore_command(id: u64) -> *mut c_char {
+    match ai_restore_command(id) { Some(c) => crate::store::to_c(c), None => std::ptr::null_mut() }
+}
+
 #[no_mangle]
 pub extern "C" fn tp_pty_kill(id: u64) { kill(id) }
 
@@ -417,6 +463,21 @@ mod tests {
         }
         kill(id);
         assert!(got.unwrap().ends_with("/tmp"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_argv_of_a_process() {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mut argv = None;
+        for _ in 0..80 {
+            argv = process_argv(child.id());
+            if argv.as_ref().is_some_and(|a| a.len() == 2) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(argv.unwrap(), ["sleep", "30"]);
     }
 
     #[cfg(unix)]

@@ -100,7 +100,8 @@ public:
     void clearBuffer();
 
     // Extracts plain text between two (lineIndex, col) coordinates in [0 .. totalLines()-1].
-    QString extractText(QPoint start, QPoint end) const;
+    // joinWordWrapped also rejoins rows that a TUI word-wrapped itself (hard line breaks, hanging indent).
+    QString extractText(QPoint start, QPoint end, bool joinWordWrapped = false) const;
 
     // Resolves a ColorSpec to a concrete QColor for the given theme (dark or light).
     static QColor resolveColor(const ColorSpec &spec, bool dark, bool isForeground);

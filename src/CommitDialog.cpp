@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
+#include "TerminalPane.h"
+#include "MainWindow.h"
 #include <QtConcurrent>
 #include <QVBoxLayout>
 #include "CoreBridge.h"
@@ -144,11 +146,22 @@ void CommitDialog::generateAiMessage() {
         return;
     }
 
-    const auto s = CoreBridge::settings().toObject();
-    const QString token = s.value(QStringLiteral("geminiToken")).toString().trimmed();
+    const auto readToken = [] {
+        return CoreBridge::settings().toObject().value(QStringLiteral("geminiToken")).toString().trimmed();
+    };
+    QString token = readToken();
     if (token.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("AI Commit"), QStringLiteral("Gemini API key is not configured in Settings (Cmd+,)."));
-        return;
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("AI Commit"),
+                        QStringLiteral("Gemini API key is not configured."), QMessageBox::Cancel, this);
+        auto *openBtn = box.addButton(QStringLiteral("Open Settings"), QMessageBox::AcceptRole);
+        box.setDefaultButton(openBtn);
+        box.exec();
+        if (box.clickedButton() != openBtn) return;
+        auto *mainWindow = parentWidget() ? qobject_cast<MainWindow *>(parentWidget()->window()) : nullptr;
+        if (!mainWindow) return;
+        mainWindow->openSettings();
+        token = readToken();
+        if (token.isEmpty()) return;
     }
 
     m_aiBtn->setEnabled(false);

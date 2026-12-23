@@ -33,6 +33,7 @@ public:
     void runLastCommand();
     void rerunLastTypedCommand();  // Cmd+R: last command typed in this terminal, else the project run command
     QString getProjectRunCommand(const QString &cwd = QString()) const;
+    QString projectRunCommand() const;
     void showRunContextMenu(const QPoint &globalPos);
     void toggleSearch();
     void toggleAi();

@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 #include <QApplication>
+#include <QSet>
+#include <QRegularExpression>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDir>
@@ -84,11 +86,13 @@ void applyWindowsTitleBarTheme(QWidget *w, bool dark) {
 }
 #endif
 
-QJsonObject serializeNode(QWidget *w) {
+QJsonObject serializeNode(QWidget *w, bool refreshAi) {
     if (auto *pane = qobject_cast<TerminalPane *>(w)) {
         QJsonObject o;
         o[QStringLiteral("type")] = QStringLiteral("pane");
         o[QStringLiteral("savedCwd")] = pane->currentDirectory();
+        const QString ai = pane->view()->aiRestoreCommand(refreshAi);
+        if (!ai.isEmpty()) o[QStringLiteral("savedLastCommand")] = ai;
         return o;
     }
     if (auto *splitter = qobject_cast<QSplitter *>(w)) {
@@ -97,7 +101,7 @@ QJsonObject serializeNode(QWidget *w) {
         o[QStringLiteral("direction")] = (splitter->orientation() == Qt::Horizontal ? QStringLiteral("vertical") : QStringLiteral("horizontal"));
         QJsonArray children;
         for (int i = 0; i < splitter->count(); ++i) {
-            children.append(serializeNode(splitter->widget(i)));
+            children.append(serializeNode(splitter->widget(i), refreshAi));
         }
         o[QStringLiteral("children")] = children;
         QJsonArray sizes;
@@ -561,7 +565,6 @@ void MainWindow::splitActivePane(bool right) {
 
     auto *splitter = new PaneSplitter(right ? Qt::Horizontal : Qt::Vertical);
     splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(2);
 
     auto *newPane = createPane(originCwd, splitter);
     t->panes.append(newPane);
@@ -759,6 +762,7 @@ void MainWindow::closeEvent(QCloseEvent *e) {
     const auto s = CoreBridge::settings().toObject();
     if (s.value(QStringLiteral("confirmOnQuit")).toBool(true) && qEnvironmentVariableIsEmpty("TP_SHOT") && qEnvironmentVariableIsEmpty("TP_HEADLESS_EXIT")) {
         if (!confirmClose()) {
+            qApp->setProperty("tpSignalQuit", false);  // staying open: track AI sessions again
             e->ignore();
             return;
         }
@@ -792,6 +796,8 @@ void MainWindow::saveSession() {
     const auto s = CoreBridge::settings().toObject();
     if (!s.value(QStringLiteral("restoreSession")).toBool(true)) return;
 
+    // On SIGTERM/SIGHUP the AI tools may already be exiting: keep what the last autosave saw.
+    const bool refreshAi = !qApp->property("tpSignalQuit").toBool();
     QJsonArray tabArr;
     for (const auto &t : m_tabs) {
         if (!t.container) continue;
@@ -799,7 +805,7 @@ void MainWindow::saveSession() {
         tabObj[QStringLiteral("id")] = t.id;
         tabObj[QStringLiteral("title")] = m_tabBar->tabTitle(t.id);
         if (t.container->layout() && t.container->layout()->count() > 0) {
-            tabObj[QStringLiteral("layout")] = serializeNode(t.container->layout()->itemAt(0)->widget());
+            tabObj[QStringLiteral("layout")] = serializeNode(t.container->layout()->itemAt(0)->widget(), refreshAi);
         }
         tabArr.append(tabObj);
     }
@@ -808,11 +814,29 @@ void MainWindow::saveSession() {
 }
 
 namespace {
-QWidget *deserializeNode(const QJsonObject &obj, QWidget *parent, QList<QPointer<TerminalPane>> &panesList, MainWindow *mw) {
+// The saved AI command for a pane. Only Claude resumes by id; for the others a second pane in the same
+// folder would reopen the same "latest" conversation, so it just starts the tool.
+QString aiCommandFor(const QJsonObject &pane, QSet<QString> &used) {
+    static const QRegularExpression aiTool(QStringLiteral("^(claude|codex|agy|opencode)(\\s|$)"));
+    static const QRegularExpression latest(QStringLiteral(" (resume --last|--continue)$"));
+    QString cmd = pane.value(QStringLiteral("savedLastCommand")).toString().trimmed();
+    if (!aiTool.match(cmd).hasMatch() || cmd.contains(QLatin1Char('\n'))) return {};
+    const auto m = latest.match(cmd);
+    if (m.hasMatch()) {
+        const QString key = cmd.section(QLatin1Char(' '), 0, 0) + QLatin1Char('\n') + pane.value(QStringLiteral("savedCwd")).toString();
+        if (used.contains(key)) cmd.truncate(m.capturedStart());
+        used.insert(key);
+    }
+    return cmd;
+}
+
+QWidget *deserializeNode(const QJsonObject &obj, QWidget *parent, QList<QPointer<TerminalPane>> &panesList, MainWindow *mw, QSet<QString> &usedAi) {
     const QString type = obj.value(QStringLiteral("type")).toString();
     if (type == QStringLiteral("pane")) {
         const QString cwd = obj.value(QStringLiteral("savedCwd")).toString();
         auto *pane = mw->createPane(cwd, parent);
+        const QString ai = aiCommandFor(obj, usedAi);
+        if (!ai.isEmpty()) pane->view()->restoreAiSession(ai);
         panesList.append(pane);
         return pane;
     }
@@ -820,10 +844,9 @@ QWidget *deserializeNode(const QJsonObject &obj, QWidget *parent, QList<QPointer
         const QString dir = obj.value(QStringLiteral("direction")).toString();
         auto *splitter = new PaneSplitter(dir == QStringLiteral("vertical") ? Qt::Horizontal : Qt::Vertical, parent);
         splitter->setChildrenCollapsible(false);
-        splitter->setHandleWidth(2);
         const auto children = obj.value(QStringLiteral("children")).toArray();
         for (const auto &cVal : children) {
-            auto *childW = deserializeNode(cVal.toObject(), splitter, panesList, mw);
+            auto *childW = deserializeNode(cVal.toObject(), splitter, panesList, mw, usedAi);
             if (childW) splitter->addWidget(childW);
         }
         const auto sizes = obj.value(QStringLiteral("sizes")).toArray();
@@ -861,6 +884,7 @@ bool MainWindow::restoreSession() {
     if (!doc.isArray() || doc.array().isEmpty()) return false;
 
     const auto tabArr = doc.array();
+    QSet<QString> usedAi;
     for (const auto &tVal : tabArr) {
         const auto tabObj = tVal.toObject();
         const QString title = tabObj.value(QStringLiteral("title")).toString(QStringLiteral("Terminal"));
@@ -872,7 +896,7 @@ bool MainWindow::restoreSession() {
         rootLayout->setSpacing(0);
 
         QList<QPointer<TerminalPane>> panesList;
-        auto *rootChild = deserializeNode(layoutObj, container, panesList, this);
+        auto *rootChild = deserializeNode(layoutObj, container, panesList, this, usedAi);
         if (!rootChild) {
             rootChild = createPane(QString(), container);
             panesList.append(qobject_cast<TerminalPane *>(rootChild));

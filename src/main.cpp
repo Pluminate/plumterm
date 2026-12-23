@@ -138,7 +138,10 @@ int main(int argc, char **argv) {
             sigaction(SIGTERM, &sa, nullptr);
             sigaction(SIGHUP, &sa, nullptr);
             auto *notifier = new QSocketNotifier(sigPipe[0], QSocketNotifier::Read, &app);
-            QObject::connect(notifier, &QSocketNotifier::activated, &app, [] { QCoreApplication::quit(); });
+            QObject::connect(notifier, &QSocketNotifier::activated, &app, [&app] {
+                app.setProperty("tpSignalQuit", true);
+                QCoreApplication::quit();
+            });
         }
 #endif
 
@@ -193,5 +196,5 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    return app.exec();
+        return app.exec();
 }
