@@ -14,7 +14,7 @@ A modern, tabbed terminal application built with Qt 6 and Rust.
 - **macOS Optimized:** `Cmd+Q` quits the app, `Cmd+W` closes the window. Closing the last window also quits the app.
 - **Git Integration:** Status bar shows current branch, dirty files, and PR info.
 - **Change Count:** See the number of changed files at a glance directly in the status bar.
-- **Open in GitHub Desktop:** Launch the current repo in GitHub Desktop with one click.
+- **Review changes in Pluminate:** Click the +/- stats to open the repo in Pluminate with its diff view.
 - **Open in Pluminate:** Click the Pluminate icon next to the folder name to open it in the Pluminate IDE (offers a download link if it is not installed).
 - **Open in Finder:** Reveal the current working directory in Finder instantly.
 - **AI Commands:** Run AI-powered commands from within the terminal to assist with your workflow.

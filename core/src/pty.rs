@@ -121,6 +121,11 @@ pub fn spawn(cwd: &str, cols: u16, rows: u16, on_data: DataCb, on_exit: ExitCb, 
     cmd.cwd(normalize_cwd(cwd));
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
+    // Launched from another terminal, we inherit its identity; macOS would then run Terminal.app's
+    // session restore in every pane ("Restored session: ...", "rm: ... .session: No such file").
+    cmd.env("TERM_PROGRAM", "PlumTerm");
+    cmd.env_remove("TERM_PROGRAM_VERSION");
+    cmd.env_remove("TERM_SESSION_ID");
     let child = pair.slave.spawn_command(cmd).ok()?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().ok()?;

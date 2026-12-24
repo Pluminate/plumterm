@@ -545,8 +545,8 @@ void PaneHeader::mousePressEvent(QMouseEvent *e) {
             return;
         }
         if (m_statsLabel->isVisible() && m_statsLabel->geometry().contains(e->pos())) {
-            const auto res = CoreBridge::openIn(QStringLiteral("githubdesktop"), m_lastCwd);
-            if (res.isObject() && res.toObject().value(QStringLiteral("installed")).toBool()) {
+            const auto res = CoreBridge::openIn(QStringLiteral("pluminate-changes"), m_lastCwd);
+            if (res.toObject().value(QStringLiteral("opened")).toBool()) {
                 e->accept();
                 return;
             }

@@ -1,4 +1,4 @@
-//! Open a path in external apps (Pluminate, GitHub Desktop, Finder).
+//! Open a path in external apps (Pluminate, Finder).
 //! Results are JSON like the Electron IPC replies: `{"installed":bool,"opened":bool}`.
 
 use crate::proc::run;
@@ -37,32 +37,35 @@ fn find_pluminate() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.exists())
 }
 
-fn pluminate(path: &str) -> serde_json::Value {
-    let Some(app) = find_pluminate() else { return json!({"installed": false, "opened": false}) };
-    let opened = Path::new(path).is_dir() && if cfg!(target_os = "macos") {
-        open_app(&app.to_string_lossy(), path)
+fn launch(app: &Path, path: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        open_app(&app.to_string_lossy(), &path.to_string_lossy())
     } else {
         // The editor keeps running, so don't wait for it (the thread only reaps the process).
-        Command::new(&app).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        Command::new(app).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
             .spawn()
             .map(|mut child| { std::thread::spawn(move || { let _ = child.wait(); }); })
             .is_ok()
-    };
+    }
+}
+
+fn pluminate(path: &str) -> serde_json::Value {
+    let Some(app) = find_pluminate() else { return json!({"installed": false, "opened": false}) };
+    let opened = Path::new(path).is_dir() && launch(&app, Path::new(path));
     json!({"installed": true, "opened": opened})
 }
 
-fn is_github_desktop_installed() -> bool {
-    if Path::new("/Applications/GitHub Desktop.app").exists() {
-        return true;
-    }
-    std::env::var_os("HOME")
-        .map(|h| Path::new(&h).join("Applications/GitHub Desktop.app").exists())
-        .unwrap_or(false)
-}
-
-fn github_desktop(path: &str) -> serde_json::Value {
-    if !is_github_desktop_installed() { return json!({"installed": false}); }
-    json!({"installed": true, "opened": open_app("GitHub Desktop", path)})
+/// Opens the repo containing `path` in Pluminate with its changes diff shown. Pluminate reads
+/// `<repo>/.git` as that request (see its MainWindow::openExternal).
+fn pluminate_changes(path: &str) -> serde_json::Value {
+    let Some(git) = Path::new(path).ancestors().map(|d| d.join(".git")).find(|g| g.exists()) else {
+        return json!({"installed": find_pluminate().is_some(), "opened": false});
+    };
+    // Lite has no git, so it can't show changes.
+    let Some(app) = find_pluminate().filter(|a| !a.to_string_lossy().contains("(Lite)")) else {
+        return json!({"installed": false, "opened": false});
+    };
+    json!({"installed": true, "opened": launch(&app, &git)})
 }
 
 fn finder(path: &str) -> serde_json::Value {
@@ -70,11 +73,11 @@ fn finder(path: &str) -> serde_json::Value {
     json!({"opened": run(tool, &[path], None, T).map(|o| o.ok).unwrap_or(false)})
 }
 
-/// `kind`: pluminate | githubdesktop | finder.
+/// `kind`: pluminate | pluminate-changes | finder.
 pub fn open_in(kind: &str, path: &str) -> serde_json::Value {
     match kind {
         "pluminate" => pluminate(path),
-        "githubdesktop" => github_desktop(path),
+        "pluminate-changes" => pluminate_changes(path),
         "finder" => finder(path),
         _ => json!({"installed": false, "opened": false, "error": "unknown kind"}),
     }
