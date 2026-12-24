@@ -3,19 +3,18 @@
 #include <QPointer>
 #include <QSplitter>
 #include <QSplitterHandle>
+#include <QVector>
 
-class AlignGuide;
 class PaneSplitter;
 
-// Splitter handle that snaps to the matching divider of a sibling splitter
-// (showing a red guide line) and, once aligned, lets the layout flip so the
-// shared divider becomes two independently movable segments.
+// Splitter handle. Dragging a handle directly moves only that divider segment;
+// a pane-header drag can opt in to moving every aligned sibling segment too.
 class SplitHandle : public QSplitterHandle {
 public:
     SplitHandle(Qt::Orientation o, PaneSplitter *s);
 
     // Drag API (also driven by the pane header).
-    void beginDrag(const QPointF &globalPos);
+    void beginDrag(const QPointF &globalPos, bool moveAligned = false);
     void dragTo(const QPointF &globalPos);
     void endDrag();
 
@@ -27,13 +26,16 @@ protected:
 
 private:
     int axisPos() const;
+    int dividerLine() const;
+
+    struct AlignedHandle {
+        QPointer<SplitHandle> handle;
+        int startPos = 0;
+    };
 
     QPointF m_press;
-    int m_startPos = 0;
     bool m_dragging = false;
-    bool m_moved = false;
-    QPointer<PaneSplitter> m_snapTarget;  // sibling splitter aligned with at the moment
-    AlignGuide *m_guide = nullptr;
+    QVector<AlignedHandle> m_group;
 };
 
 class PaneSplitter : public QSplitter {

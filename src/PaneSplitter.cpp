@@ -3,42 +3,15 @@
 #include <QApplication>
 #include <QLayout>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QTimer>
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 
 namespace {
-constexpr int kSnapPx = 10;
-constexpr int kMovedPx = 3;
 constexpr int kLinePx = 4;  // visible divider
 constexpr int kGrabPx = 8;  // resize cursor and drag target, centred on the line
+constexpr int kAlignedPx = 1;  // divider lines this close count as aligned
 }
-
-// Transparent overlay painted over the window while dragging.
-class AlignGuide : public QWidget {
-public:
-    explicit AlignGuide(QWidget *window) : QWidget(window) {
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        setAttribute(Qt::WA_NoSystemBackground);
-        setGeometry(window->rect());
-        hide();
-    }
-    void setLine(const QRect &r) {
-        m_line = r;
-        setGeometry(parentWidget()->rect());
-        raise();
-        show();
-        update();
-    }
-protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.fillRect(m_line, QColor(0xef, 0x44, 0x44));
-    }
-private:
-    QRect m_line;
-};
 
 PaneSplitter::PaneSplitter(Qt::Orientation o, QWidget *parent) : QSplitter(o, parent) {
     setChildrenCollapsible(false);
@@ -210,96 +183,72 @@ int SplitHandle::axisPos() const {
     return orientation() == Qt::Horizontal ? x() + contentsMargins().left() : y() + contentsMargins().top();
 }
 
-void SplitHandle::beginDrag(const QPointF &globalPos) {
+int SplitHandle::dividerLine() const {
+    auto *sp = static_cast<QSplitter *>(splitter());
+    const bool horiz = orientation() == Qt::Horizontal;
+    const QPoint origin = sp->mapToGlobal(QPoint(0, 0));
+    return (horiz ? origin.x() : origin.y()) + axisPos() + sp->handleWidth() / 2;
+}
+
+void SplitHandle::beginDrag(const QPointF &globalPos, bool moveAligned) {
     m_press = globalPos;
-    m_startPos = axisPos();
     m_dragging = true;
-    m_moved = false;
-    m_snapTarget = nullptr;
+    m_group.clear();
+    m_group.append({this, axisPos()});
+    if (!moveAligned) return;
+
+    // A header drag keeps collinear divider segments of sibling rows/columns
+    // together, so the layout stays aligned while the group is resized.
+    auto *sp = static_cast<PaneSplitter *>(splitter());
+    auto *parent = qobject_cast<PaneSplitter *>(sp->parentWidget());
+    if (!parent || parent->count() < 2 || parent->orientation() == sp->orientation()) return;
+    const int line = dividerLine();
+    for (int i = 0; i < parent->count(); ++i) {
+        auto *other = qobject_cast<PaneSplitter *>(parent->widget(i));
+        if (!other || other == sp || other->orientation() != sp->orientation()) continue;
+        for (int j = 1; j < other->count(); ++j) {
+            auto *h = dynamic_cast<SplitHandle *>(other->handle(j));
+            if (h && std::abs(h->dividerLine() - line) <= kAlignedPx)
+                m_group.append({h, h->axisPos()});
+        }
+    }
 }
 
 void SplitHandle::dragTo(const QPointF &globalPos) {
     if (!m_dragging) return;
-    auto *sp = static_cast<PaneSplitter *>(splitter());
     const bool horiz = orientation() == Qt::Horizontal;
-    const int idx = sp->indexOf(this);
-    if (idx < 1) return;
-
     const int delta = int((horiz ? globalPos.x() - m_press.x() : globalPos.y() - m_press.y()));
-    if (std::abs(delta) >= kMovedPx) m_moved = true;
 
-    const int hw = sp->handleWidth();
-    const QPoint origin = sp->mapToGlobal(QPoint(0, 0));
-    auto lineAt = [&](int pos) { return (horiz ? origin.x() : origin.y()) + pos + hw / 2; };
-
-    int target = sp->closestLegalPosition(m_startPos + delta, idx);
-
-    // Find the nearest matching divider among sibling splitters.
-    m_snapTarget = nullptr;
-    int bestLine = 0, bestDist = kSnapPx + 1;
-    QRect bestExtent;
-    auto *parent = qobject_cast<PaneSplitter *>(sp->parentWidget());
-    if (parent && parent->orientation() != sp->orientation()) {
-        for (int i = 0; i < parent->count(); ++i) {
-            auto *other = qobject_cast<PaneSplitter *>(parent->widget(i));
-            if (!other || other == sp || other->orientation() != sp->orientation()) continue;
-            for (int j = 1; j < other->count(); ++j) {
-                QWidget *h = other->handle(j);
-                const QPoint c = h->mapToGlobal(h->rect().center());
-                const int line = horiz ? c.x() : c.y();
-                const int dist = std::abs(line - lineAt(target));
-                if (dist < bestDist) {
-                    bestDist = dist;
-                    bestLine = line;
-                    m_snapTarget = other;
-                    bestExtent = QRect(other->mapToGlobal(QPoint(0, 0)), other->size());
-                }
-            }
-        }
+    // Clamp once for the whole group so one handle hitting its minimum size
+    // cannot leave the previously aligned segments out of line.
+    constexpr int kInf = std::numeric_limits<int>::max() / 4;
+    int minDelta = -kInf, maxDelta = kInf;
+    for (const AlignedHandle &entry : m_group) {
+        SplitHandle *h = entry.handle;
+        if (!h) continue;
+        auto *sp = static_cast<PaneSplitter *>(h->splitter());
+        const int idx = sp->indexOf(h);
+        if (idx < 1) continue;
+        const int extent = horiz ? sp->width() : sp->height();
+        minDelta = std::max(minDelta, sp->closestLegalPosition(0, idx) - entry.startPos);
+        maxDelta = std::min(maxDelta, sp->closestLegalPosition(extent, idx) - entry.startPos);
     }
-    bool snapped = false;
-    if (m_snapTarget) {
-        const int snappedPos = sp->closestLegalPosition(target + (bestLine - lineAt(target)), idx);
-        if (lineAt(snappedPos) == bestLine) {
-            target = snappedPos;
-            snapped = true;
-        }
-    }
-    if (!snapped) m_snapTarget = nullptr;
+    if (minDelta > maxDelta) return;
+    const int move = std::clamp(delta, minDelta, maxDelta);
 
-    sp->moveSplitter(target, idx);
-
-    if (snapped) {
-        QWidget *win = window();
-        if (!m_guide) m_guide = new AlignGuide(win);
-        const QRect mine(sp->mapToGlobal(QPoint(0, 0)), sp->size());
-        const QRect span = mine.united(bestExtent);
-        const QPoint tl = win->mapFromGlobal(span.topLeft());
-        const QRect line = horiz ? QRect(win->mapFromGlobal(QPoint(bestLine, 0)).x() - 1, tl.y(), 2, span.height())
-                                 : QRect(tl.x(), win->mapFromGlobal(QPoint(0, bestLine)).y() - 1, span.width(), 2);
-        m_guide->setLine(line);
-    } else if (m_guide) {
-        m_guide->hide();
+    for (const AlignedHandle &entry : m_group) {
+        SplitHandle *h = entry.handle;
+        if (!h) continue;
+        auto *sp = static_cast<PaneSplitter *>(h->splitter());
+        const int idx = sp->indexOf(h);
+        if (idx >= 1) sp->moveSplitter(entry.startPos + move, idx);
     }
 }
 
 void SplitHandle::endDrag() {
     if (!m_dragging) return;
     m_dragging = false;
-    QPointer<PaneSplitter> mine = static_cast<PaneSplitter *>(splitter());
-    QPointer<PaneSplitter> other = m_snapTarget;
-    const bool flip = m_moved && other;
-    m_snapTarget = nullptr;
-    if (m_guide) {
-        m_guide->deleteLater();
-        m_guide = nullptr;
-    }
-    if (flip) {
-        // Deferred: flipping rebuilds handles, including this one.
-        QTimer::singleShot(0, qApp, [mine, other] {
-            if (mine && other) PaneSplitter::flipAligned(mine, other);
-        });
-    }
+    m_group.clear();
 }
 
 void SplitHandle::mousePressEvent(QMouseEvent *e) {

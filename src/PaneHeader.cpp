@@ -615,7 +615,7 @@ void PaneHeader::mouseMoveEvent(QMouseEvent *e) {
             e->accept();
             return;
         }
-        m_activeHandle->beginDrag(QPointF(m_dragStart));
+        m_activeHandle->beginDrag(QPointF(m_dragStart), true);
     }
     m_activeHandle->dragTo(QPointF(now));
     e->accept();

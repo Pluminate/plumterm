@@ -30,6 +30,30 @@ struct Grid {
         for (auto *s : window.findChildren<PaneSplitter *>()) QCOMPARE(s->count(), 2);
     }
 };
+
+// Two rows of two panes each.
+struct RowGrid {
+    QWidget window;
+    PaneSplitter *root = new PaneSplitter(Qt::Vertical);
+    PaneSplitter *top = new PaneSplitter(Qt::Horizontal), *bottom = new PaneSplitter(Qt::Horizontal);
+    QLabel *a = new QLabel("a"), *b = new QLabel("b"), *c = new QLabel("c"), *d = new QLabel("d");
+
+    RowGrid() {
+        top->addWidget(a); top->addWidget(b);
+        bottom->addWidget(c); bottom->addWidget(d);
+        root->addWidget(top); root->addWidget(bottom);
+        (new QVBoxLayout(&window))->addWidget(root);
+        window.resize(400, 300);
+        window.show();
+        settle();
+        bottom->setSizes(top->sizes());  // start with the two dividers aligned
+        settle();
+    }
+    void settle() { QCoreApplication::processEvents(); }
+    static int lineOf(QSplitter *s, QSplitterHandle *h) {
+        return h->mapToGlobal(h->rect().center()).x();
+    }
+};
 }
 
 class PaneSplitterTest : public QObject {
@@ -122,6 +146,57 @@ private slots:
             h->endDrag();
             QCOMPARE(s.sizes(), before);
         }
+    }
+
+    void lineDragMovesOnlyItsSegment() {
+        RowGrid g;
+        QCOMPARE(RowGrid::lineOf(g.top, g.top->handle(1)),
+                 RowGrid::lineOf(g.bottom, g.bottom->handle(1)));
+        const QList<int> topBefore = g.top->sizes();
+        const QList<int> bottomBefore = g.bottom->sizes();
+        auto *h = static_cast<SplitHandle *>(g.top->handle(1));
+        h->beginDrag(QPointF(100, 100));
+        h->dragTo(QPointF(140, 100));
+        h->endDrag();
+        QVERIFY(g.top->sizes() != topBefore);
+        QCOMPARE(g.bottom->sizes(), bottomBefore);
+        QCOMPARE(g.root->orientation(), Qt::Vertical);
+        QCOMPARE(g.top->orientation(), Qt::Horizontal);
+    }
+
+    void alignedHeaderDragMovesBothSegments() {
+        RowGrid g;
+        QCOMPARE(RowGrid::lineOf(g.top, g.top->handle(1)),
+                 RowGrid::lineOf(g.bottom, g.bottom->handle(1)));
+        const int topDelta = g.top->sizes().value(0);
+        const int bottomDelta = g.bottom->sizes().value(0);
+        auto *h = static_cast<SplitHandle *>(g.top->handle(1));
+        h->beginDrag(QPointF(100, 100), true);
+        h->dragTo(QPointF(140, 100));
+        h->endDrag();
+        QCOMPARE(g.top->sizes().value(0), topDelta + 40);
+        QCOMPARE(g.bottom->sizes().value(0), bottomDelta + 40);
+        QCOMPARE(RowGrid::lineOf(g.top, g.top->handle(1)),
+                 RowGrid::lineOf(g.bottom, g.bottom->handle(1)));
+        QCOMPARE(g.root->orientation(), Qt::Vertical);
+        QCOMPARE(g.top->orientation(), Qt::Horizontal);
+    }
+
+    void headerDragLeavesUnalignedSegmentsAlone() {
+        RowGrid g;
+        // Move only the top divider so the two rows are no longer aligned.
+        auto *h = static_cast<SplitHandle *>(g.top->handle(1));
+        h->beginDrag(QPointF(100, 100));
+        h->dragTo(QPointF(130, 100));
+        h->endDrag();
+        QVERIFY(RowGrid::lineOf(g.top, g.top->handle(1)) !=
+                RowGrid::lineOf(g.bottom, g.bottom->handle(1)));
+
+        const QList<int> bottomBefore = g.bottom->sizes();
+        h->beginDrag(QPointF(100, 100), true);
+        h->dragTo(QPointF(120, 100));
+        h->endDrag();
+        QCOMPARE(g.bottom->sizes(), bottomBefore);
     }
 
     void dockReplacesTheRootSplitter() {
