@@ -15,7 +15,7 @@
 class TerminalView;
 
 // Header status bar above each terminal pane:
-// [📁 folder] [⎇ branch] [+ins -del]  ---spacer---  [✨ AI] [⚙ Task] [▶ Run]
+// [📁 folder] [Pluminate] [⎇ branch] [+ins -del]  ---spacer---  [✨ AI] [⚙ Task] [▶ Run]
 class PaneHeader : public QFrame {
     Q_OBJECT
 public:
@@ -82,6 +82,7 @@ private:
     QString m_titleKey;      // last rendered title/theme state
     QString m_autoTitle;     // AI session name from the terminal title
     bool m_multiPane = false;
+    QToolButton *m_pluminateBtn = nullptr;
     QToolButton *m_branchBtn = nullptr;
     QLabel *m_statsLabel = nullptr;
     QToolButton *m_aiBtn = nullptr;

@@ -89,11 +89,24 @@ PaneHeader::PaneHeader(TerminalView *view, QWidget *parent)
     m_folderLabel->setText(QStringLiteral("📁 ..."));
     layout->addWidget(m_folderLabel);
 
+    m_pluminateBtn = new QToolButton(this);
+    m_pluminateBtn->setIcon(QIcon(QStringLiteral(":/resources/pluminate.png")));
+    m_pluminateBtn->setIconSize(QSize(16, 16));
+    m_pluminateBtn->setToolTip(QStringLiteral("Open in Pluminate"));
+    m_pluminateBtn->setAutoRaise(true);
+    m_pluminateBtn->setCursor(Qt::PointingHandCursor);
+    m_pluminateBtn->setStyleSheet(QStringLiteral(
+        "QToolButton { border: none; padding: 2px; }"
+        "QToolButton:hover { background-color: rgba(128, 128, 128, 60); border-radius: 3px; }"
+    ));
+    connect(m_pluminateBtn, &QToolButton::clicked, this, &PaneHeader::openInPluminate);
+    layout->addWidget(m_pluminateBtn);
+
     m_branchBtn = new QToolButton(this);
     m_branchBtn->setCursor(Qt::PointingHandCursor);
     m_branchBtn->setAutoRaise(true);
     m_branchBtn->setStyleSheet(QStringLiteral(
-        "QToolButton { color: #2ecc71; font-size: 11px; font-weight: 500; border: none; padding: 2px 4px; }"
+        "QToolButton { color: #2ecc71; font-size: 11px; font-weight: 500; border: none; padding: 2px 0; }"
         "QToolButton:hover { color: #27ae60; background-color: #1a1a1a; border-radius: 3px; }"
     ));
     m_branchBtn->setVisible(false);
@@ -254,7 +267,7 @@ void PaneHeader::setDark(bool dark) {
     const QString hoverBg = dark ? QStringLiteral("#1a1a1a") : QStringLiteral("#e2e8f0");
     if (m_branchBtn) {
         m_branchBtn->setStyleSheet(QStringLiteral(
-            "QToolButton { color: %1; font-size: 11px; font-weight: 500; border: none; padding: 2px 4px; }"
+            "QToolButton { color: %1; font-size: 11px; font-weight: 500; border: none; padding: 2px 0; }"
             "QToolButton:hover { color: %2; background-color: %3; border-radius: 3px; }"
         ).arg(dark ? QStringLiteral("#2ecc71") : QStringLiteral("#16a34a"),
               dark ? QStringLiteral("#27ae60") : QStringLiteral("#15803d"),
@@ -351,7 +364,7 @@ void PaneHeader::updateTitleVisibility() {
             if (x && !x->isHidden()) w += x->sizeHint().width() + 8;
         return w;
     };
-    const int side = qMax(groupWidth({m_grip, m_folderLabel, m_branchBtn, m_statsLabel}),
+    const int side = qMax(groupWidth({m_grip, m_folderLabel, m_pluminateBtn, m_branchBtn, m_statsLabel}),
                           groupWidth({m_aiBtn, m_taskBtn, m_taskIndicatorBtn, m_runBtn}));
     // Shorten a long name to the room left; hide only when almost nothing fits.
     constexpr int kPencilAndPadding = 30, kMinText = 40, kMaxText = 320;
@@ -484,6 +497,11 @@ void PaneHeader::updateStatus() {
                 self->m_lastBranch = branch;
                 if (!branch.isEmpty()) {
                     self->m_branchBtn->setText(QStringLiteral("⎇ %1").arg(branch));
+                    // The native size hint pads far wider than the text, which leaves
+                    // a bigger gap before the branch than after the folder name.
+                    self->m_branchBtn->ensurePolished();
+                    self->m_branchBtn->setFixedWidth(
+                        self->m_branchBtn->fontMetrics().horizontalAdvance(self->m_branchBtn->text()));
                     self->m_branchBtn->setVisible(true);
                 } else {
                     self->m_branchBtn->setVisible(false);
@@ -721,11 +739,6 @@ void PaneHeader::showFolderMenu(const QPoint &globalPos) {
     connect(openFinder, &QAction::triggered, this, [this] {
         CoreBridge::openIn(QStringLiteral("finder"), m_lastCwd);
     });
-
-    menu.addSeparator();
-
-    auto *openPluminate = menu.addAction(MenuStyle::makeIcon(MenuIcons::kCode, m_dark), QStringLiteral("Open in Pluminate"));
-    connect(openPluminate, &QAction::triggered, this, &PaneHeader::openInPluminate);
 
     menu.exec(globalPos);
 }

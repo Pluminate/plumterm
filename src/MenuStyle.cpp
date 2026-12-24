@@ -485,7 +485,6 @@ const char *kDiff = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'
 
 const char *kClose = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'><path d='M4 4l8 8M12 4l-8 8' stroke='@COLOR@' stroke-width='1.3' stroke-linecap='round'/></svg>";
 
-const char *kCode = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'><path d='M5.5 4.5L2 8L5.5 11.5M10.5 4.5L14 8L10.5 11.5M9 3L7 13' stroke='@COLOR@' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/></svg>";
 
 const char *kWindow = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'><rect x='2' y='3' width='12' height='10' rx='1.5' stroke='@COLOR@' stroke-width='1.2'/><path d='M2 6.5h12M4.5 4.8h.01M6.5 4.8h.01' stroke='@COLOR@' stroke-width='1.2' stroke-linecap='round'/></svg>";
 
