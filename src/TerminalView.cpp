@@ -24,6 +24,7 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include <algorithm>
+#include <utility>
 #include <atomic>
 #include <climits>
 #include <cmath>
@@ -950,6 +951,30 @@ QString TerminalView::urlUnder(const QPointF &pos) const {
     return urlAt(line, unit);
 }
 
+bool TerminalView::appWantsMouse(Qt::KeyboardModifiers mods) const {
+    // Scrolled back, the rows on screen are not the app's.
+    return m_screen.mouseTracking() && !(mods & Qt::ShiftModifier) && m_scrollOffset == 0;
+}
+
+void TerminalView::reportMouse(int button, const QPointF &pos, Qt::KeyboardModifiers mods, bool release) {
+    const int col = std::clamp(int((pos.x() - kPadLeft) / m_cellW) + 1, 1, m_screen.cols());
+    const int row = std::clamp(int((pos.y() - kPadTop) / m_cellH) + 1, 1, m_screen.rows());
+    m_appCell = QPoint(col, row);
+    if (release && !m_screen.mouseSgr()) button = 3;  // the old encoding does not say which button
+    if (mods & Qt::ShiftModifier) button |= 4;
+    if (mods & Qt::AltModifier)   button |= 8;
+#ifdef Q_OS_MACOS
+    if (mods & Qt::MetaModifier)  button |= 16;
+#else
+    if (mods & Qt::ControlModifier) button |= 16;
+#endif
+    const QByteArray seq = m_screen.mouseSgr()
+        ? QStringLiteral("\x1b[<%1;%2;%3%4").arg(button).arg(col).arg(row).arg(QLatin1Char(release ? 'm' : 'M')).toLatin1()
+        : QByteArrayLiteral("\x1b[M") + char(32 + button) + char(32 + std::min(col, 223)) + char(32 + std::min(row, 223));
+    emit mouseReported(seq);
+    sendInput(seq);
+}
+
 void TerminalView::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);
     emit activated();
@@ -962,6 +987,17 @@ void TerminalView::mousePressEvent(QMouseEvent *e) {
                 return;
             }
         }
+    }
+    // The right button keeps its menu.
+    if ((e->button() == Qt::LeftButton || e->button() == Qt::MiddleButton) && appWantsMouse(e->modifiers())) {
+        m_selecting = false;
+        if (std::exchange(m_hasSelection, false)) update();
+        m_appButton = e->button();
+        reportMouse(m_appButton == Qt::LeftButton ? 0 : 1, e->position(), e->modifiers());
+        e->accept();
+        return;
+    }
+    if (e->button() == Qt::LeftButton) {
         if (m_lastDoubleClickMs && QDateTime::currentMSecsSinceEpoch() - m_lastDoubleClickMs <= QApplication::doubleClickInterval()) {
             // Triple-click: select the whole line.
             m_lastDoubleClickMs = 0;
@@ -984,6 +1020,15 @@ void TerminalView::mousePressEvent(QMouseEvent *e) {
 }
 
 void TerminalView::mouseMoveEvent(QMouseEvent *e) {
+    if (m_appButton != Qt::NoButton || (e->buttons() == Qt::NoButton && m_screen.mouseMoveTracking() && appWantsMouse(e->modifiers()))) {
+        const QPoint before = m_appCell;
+        const QPoint cell(std::clamp(int((e->position().x() - kPadLeft) / m_cellW) + 1, 1, m_screen.cols()),
+                          std::clamp(int((e->position().y() - kPadTop) / m_cellH) + 1, 1, m_screen.rows()));
+        if (cell != before && m_screen.mouseDragTracking()) {
+            reportMouse(32 + (m_appButton == Qt::LeftButton ? 0 : m_appButton == Qt::MiddleButton ? 1 : 3), e->position(), e->modifiers());
+        }
+        if (m_appButton != Qt::NoButton) return;
+    }
     if (m_selecting && (e->buttons() & Qt::LeftButton)) {
         const QPoint pt = pixelToCell(e->position());
         if (pt != m_selActive) {
@@ -1012,10 +1057,16 @@ void TerminalView::keyReleaseEvent(QKeyEvent *e) {
 }
 
 void TerminalView::mouseReleaseEvent(QMouseEvent *e) {
+    if (m_appButton != Qt::NoButton && e->button() == m_appButton) {
+        const int button = std::exchange(m_appButton, Qt::NoButton) == Qt::LeftButton ? 0 : 1;
+        if (m_screen.mouseTracking()) reportMouse(button, e->position(), e->modifiers(), true);
+        return;
+    }
     if (e->button() == Qt::LeftButton) m_selecting = false;
 }
 
 void TerminalView::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (appWantsMouse(e->modifiers())) return mousePressEvent(e);  // to the app, a second press
     if (e->button() != Qt::LeftButton) return;
     m_lastDoubleClickMs = QDateTime::currentMSecsSinceEpoch();
     const QPoint cell = pixelToCell(e->position());
@@ -1047,22 +1098,8 @@ void TerminalView::wheelEvent(QWheelEvent *e) {
     m_wheelCarry -= stepLines * m_cellH;
 
     if (m_screen.mouseTracking()) {
-        const int col = std::clamp(int((e->position().x() - kPadLeft) / m_cellW) + 1, 1, m_screen.cols());
-        const int row = std::clamp(int((e->position().y() - kPadTop) / m_cellH) + 1, 1, m_screen.rows());
-        int btn = stepLines > 0 ? 64 : 65;
-        const Qt::KeyboardModifiers mods = e->modifiers();
-        if (mods & Qt::ShiftModifier) btn |= 4;
-        if (mods & Qt::AltModifier)   btn |= 8;
-#ifdef Q_OS_MACOS
-        if (mods & Qt::MetaModifier)  btn |= 16;
-#else
-        if (mods & Qt::ControlModifier) btn |= 16;
-#endif
-        const QByteArray seq = m_screen.mouseSgr()
-            ? QStringLiteral("\x1b[<%1;%2;%3M").arg(btn).arg(col).arg(row).toLatin1()
-            : QByteArrayLiteral("\x1b[M") + char(32 + btn) + char(32 + std::min(col, 223)) + char(32 + std::min(row, 223));
         const int count = std::min(10, std::abs(stepLines));
-        for (int i = 0; i < count; ++i) sendInput(seq);
+        for (int i = 0; i < count; ++i) reportMouse(stepLines > 0 ? 64 : 65, e->position(), e->modifiers());
     } else if (m_screen.usingAlternateScreen() && m_screen.alternateScroll()) {
         const bool app = m_screen.applicationCursorKeys();
         const QByteArray seq = stepLines > 0 ? (app ? QByteArrayLiteral("\x1bOA") : QByteArrayLiteral("\x1b[A"))

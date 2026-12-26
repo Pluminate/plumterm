@@ -13,6 +13,7 @@
 #include <QToolButton>
 
 class TerminalView;
+class QMenu;
 
 // Header status bar above each terminal pane:
 // [📁 folder] [Pluminate] [⎇ branch] [+ins -del]  ---spacer---  [✨ AI] [⚙ Task] [▶ Run]
@@ -63,6 +64,7 @@ private:
     void showFolderMenu(const QPoint &globalPos);
     void openInPluminate();
     void showBranchMenu(const QPoint &globalPos);
+    void addCommitAction(QMenu &menu);
     void showDiffMenu(const QPoint &globalPos);
 
     // Header-drag resizing: moves the splitter handles adjacent to this pane.

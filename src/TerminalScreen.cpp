@@ -455,7 +455,6 @@ void TerminalScreen::handlePrivateMode(const QByteArray &raw, bool set) {
         case 1: m_appCursorKeys = set; break;
         case 7: m_autowrap = set; break;
         case 25: m_cursorVisible = set; break;
-        case 47:
         case 1000:
             if (set) m_mouseTracking |= (1 << 0);
             else m_mouseTracking &= ~(1 << 0);
@@ -474,6 +473,7 @@ void TerminalScreen::handlePrivateMode(const QByteArray &raw, bool set) {
         case 1007:
             m_alternateScroll = set;
             break;
+        case 47:
         case 1047:
             if (set) enterAlternateScreen(false);
             else leaveAlternateScreen();

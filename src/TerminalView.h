@@ -64,6 +64,7 @@ public:
     static QString urlAt(const QString &line, int col, int *startUnit = nullptr, int *endUnit = nullptr);
 
 signals:
+    void mouseReported(const QByteArray &sequence);  // a click, drag or wheel step went to the app
     void titleChanged(const QString &title);
     void cwdChanged(const QString &cwd);
     void bell();
@@ -104,6 +105,9 @@ private:
     void recalculateGridSize();
     void spawnIfReady();
     QPoint pixelToCell(const QPointF &pos) const;
+    // Whether the app in the terminal gets this click. Shift keeps it for selecting text here.
+    bool appWantsMouse(Qt::KeyboardModifiers mods) const;
+    void reportMouse(int button, const QPointF &pos, Qt::KeyboardModifiers mods, bool release = false);
     bool isCellSelected(int lineIdx, int col) const;
     QString urlUnder(const QPointF &pos) const;
     void scrollToLine(int lineIdx);
@@ -144,6 +148,8 @@ private:
     bool m_promptValid = false;
 
     bool m_selecting = false;
+    Qt::MouseButton m_appButton = Qt::NoButton;  // held down, and reported to the app
+    QPoint m_appCell;                            // last position reported to it
     bool m_hasSelection = false;
     qint64 m_lastDoubleClickMs = 0;   // for triple-click (select whole line)
     QPoint m_selAnchor, m_selActive;  // x = col, y = line index in [0, totalLines)

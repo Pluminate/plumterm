@@ -84,6 +84,8 @@ public:
     bool bracketedPaste() const { return m_bracketedPaste; }
     bool usingAlternateScreen() const { return m_altActive; }
     bool mouseTracking() const { return m_mouseTracking != 0; }
+    bool mouseDragTracking() const { return m_mouseTracking & 6; }  // 1002 or 1003: moves with a button down
+    bool mouseMoveTracking() const { return m_mouseTracking & 4; }  // 1003: every move
     bool mouseSgr() const { return m_mouseSgr; }
     bool alternateScroll() const { return m_alternateScroll; }
 

@@ -668,6 +668,13 @@ void PaneHeader::contextMenuEvent(QContextMenuEvent *e) {
     QMenu menu(this);
     MenuStyle::apply(&menu, m_dark);
 
+    // The branch button is only shown inside a git repo. The +/- counter is hidden
+    // when only untracked files changed, so offer commit here too.
+    if (!m_branchBtn->isHidden()) {
+        addCommitAction(menu);
+        menu.addSeparator();
+    }
+
     auto *splitRightAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kSplitRight, m_dark), QStringLiteral("Split Right\t⌘⇧R"));
     connect(splitRightAct, &QAction::triggered, this, [this] { emit splitRequested(true); });
 
@@ -693,16 +700,20 @@ void PaneHeader::contextMenuEvent(QContextMenuEvent *e) {
     menu.exec(e->globalPos());
 }
 
-void PaneHeader::showDiffMenu(const QPoint &globalPos) {
-    QMenu menu(this);
-    MenuStyle::apply(&menu, m_dark);
-
+void PaneHeader::addCommitAction(QMenu &menu) {
     auto *commitAct = menu.addAction(MenuStyle::makeIcon(MenuIcons::kGit, m_dark), QStringLiteral("Commit Changes…"));
     connect(commitAct, &QAction::triggered, this, [this] {
         CommitDialog dlg(m_lastCwd, this);
         dlg.exec();
         updateStatus();
     });
+}
+
+void PaneHeader::showDiffMenu(const QPoint &globalPos) {
+    QMenu menu(this);
+    MenuStyle::apply(&menu, m_dark);
+
+    addCommitAction(menu);
 
     const auto filesVal = CoreBridge::git::changedFiles(m_lastCwd);
     if (filesVal.isArray() && !filesVal.toArray().isEmpty()) {

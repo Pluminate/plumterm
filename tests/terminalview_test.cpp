@@ -66,6 +66,11 @@ private slots:
         QVERIFY(!v.screen().mouseSgr());
         QVERIFY(!v.screen().alternateScroll());
 
+        v.feedOutput("\x1b[?47h");  // the oldest way to the alternate screen, nothing to do with the mouse
+        QVERIFY(v.screen().usingAlternateScreen());
+        QVERIFY(!v.screen().mouseTracking());
+        v.feedOutput("\x1b[?47l");
+
         v.feedOutput("\x1b[?1049h\x1b[?1000h\x1b[?1006h");
         QVERIFY(v.screen().usingAlternateScreen());
         QVERIFY(v.screen().mouseTracking());
@@ -174,6 +179,66 @@ private slots:
         QCOMPARE(copy({"- first @", "  more", "- second @", "- third"}),
                  QString("- first @ more\n- second @\n- third"));
         QCOMPARE(copy({"  para @", "", "  next"}), QString("  para @\n\n  next"));
+    }
+
+    void clicksGoToAppsThatAskForThem() {
+        TerminalView v;
+        sized(v, 400, 200);
+        v.feedOutput("hello world\r\n");
+        QSignalSpy sent(&v, &TerminalView::mouseReported);
+        const auto take = [&sent] {
+            QByteArrayList out;
+            for (const auto &args : std::as_const(sent)) out << args.value(0).toByteArray().replace('\x1b', '^');
+            sent.clear();
+            return out;
+        };
+        const QPoint from(12, 10), to(120, 10);
+        const auto drag = [&](Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QTest::mousePress(&v, Qt::LeftButton, mods, from);
+            QMouseEvent move(QEvent::MouseMove, to, v.mapToGlobal(to), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(&v, &move);
+            QTest::mouseRelease(&v, Qt::LeftButton, mods, to);
+        };
+
+        drag();  // nobody asked: selects
+        QVERIFY(take().isEmpty());
+        QVERIFY(v.hasSelection());
+
+        v.feedOutput("\x1b[?1000h\x1b[?1006h");
+        drag();
+        QByteArrayList got = take();
+        QCOMPARE(got.size(), 2);  // no moves in this mode
+        QVERIFY2(got[0].startsWith("^[<0;") && got[0].endsWith(";1M"), got[0]);
+        QVERIFY2(got[1].startsWith("^[<0;") && got[1].endsWith(";1m"), got[1]);
+        QVERIFY(!v.hasSelection());
+
+        v.feedOutput("\x1b[?1002h");
+        drag();
+        got = take();
+        QCOMPARE(got.size(), 3);
+        QVERIFY2(got[1].startsWith("^[<32;") && got[1].endsWith("M"), got[1]);
+
+        QTest::mouseClick(&v, Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseDClick(&v, Qt::LeftButton, Qt::NoModifier, from);  // only the second press
+        QTest::mouseRelease(&v, Qt::LeftButton, Qt::NoModifier, from);
+        got = take();
+        QCOMPARE(got.size(), 4);  // two presses, two releases
+        QVERIFY(!v.hasSelection());
+
+        drag(Qt::ShiftModifier);  // Shift selects here all the same
+        QVERIFY(take().isEmpty());
+        QVERIFY(v.hasSelection());
+
+        v.feedOutput("\x1b[?1006l");  // the old encoding
+        QTest::mouseClick(&v, Qt::LeftButton, Qt::NoModifier, from);
+        got = take();
+        QCOMPARE(got.size(), 2);
+        QVERIFY(got[0].startsWith("^[M ") && got[1].startsWith("^[M#"));
+
+        v.feedOutput("\x1b[?1002l\x1b[?1000l");
+        drag();
+        QVERIFY(take().isEmpty());
+        QVERIFY(v.hasSelection());
     }
 
     void wheelScrollsHistory() {
